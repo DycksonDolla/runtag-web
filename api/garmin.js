@@ -28,7 +28,7 @@ module.exports = async (req, res) => {
   };
 
   try {
-    const detailsUrl = `https://connect.garmin.com/gc-api/activity-service/activity/${activityId}/details?maxChartSize=4000&maxPolylineSize=4000${shareParam}`;
+    const detailsUrl = `https://connect.garmin.com/modern/proxy/activity-service/activity/${activityId}/details?maxChartSize=4000&maxPolylineSize=4000${shareParam}`;
     const response = await fetch(detailsUrl, { headers });
 
     if (!response.ok) {
