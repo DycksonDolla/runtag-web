@@ -39,12 +39,13 @@ def extrair_info_url(url: str) -> tuple[str, dict]:
 
 def baixar_details_json(url_original: str, activity_id: str) -> dict:
     dados_capturados = {}
-    status_details = []
+    chamadas_api = []
 
     def interceptar_resposta(response):
-        if f"/activity/{activity_id}/details" in response.url:
-            status_details.append(response.status)
-            if response.status == 200:
+        url = response.url
+        if "activity" in url and ("details" in url or "gc-api" in url or "activity-service" in url):
+            chamadas_api.append(f"{response.status} {url.split('?')[0]}")
+            if "details" in url and response.status == 200:
                 try:
                     dados_capturados["json"] = response.json()
                 except Exception:
@@ -70,7 +71,6 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
             locale="pt-BR",
             viewport={"width": 1280, "height": 800},
         )
-        # Oculta a flag que denuncia automação
         context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
@@ -78,22 +78,21 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
         page = context.new_page()
         page.on("response", interceptar_resposta)
 
-        page.goto(url_original, wait_until="domcontentloaded", timeout=45000)
+        page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
 
-        # Aguarda até 15s pela chegada do JSON 'details'
-        for _ in range(30):
+        # Aguarda até 40s (80 x 500ms) pela chegada do JSON 'details'
+        for _ in range(80):
             if "json" in dados_capturados:
                 break
             page.wait_for_timeout(500)
 
         titulo = page.title()
-        url_final = page.url
         browser.close()
 
     if "json" not in dados_capturados:
         raise RuntimeError(
-            f"Não foi possível capturar o JSON 'details'. "
-            f"Título: '{titulo}' | URL final: {url_final} | Status /details: {status_details}"
+            f"JSON 'details' não capturado em 40s. "
+            f"Título: '{titulo}' | APIs vistas: {chamadas_api[:10]}"
         )
 
     return dados_capturados["json"]
