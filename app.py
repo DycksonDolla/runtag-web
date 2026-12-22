@@ -39,13 +39,16 @@ def extrair_info_url(url: str) -> tuple[str, dict]:
 
 def baixar_details_json(url_original: str, activity_id: str) -> dict:
     dados_capturados = {}
+    status_details = []
 
     def interceptar_resposta(response):
-        if f"/activity/{activity_id}/details" in response.url and response.status == 200:
-            try:
-                dados_capturados["json"] = response.json()
-            except Exception:
-                pass
+        if f"/activity/{activity_id}/details" in response.url:
+            status_details.append(response.status)
+            if response.status == 200:
+                try:
+                    dados_capturados["json"] = response.json()
+                except Exception:
+                    pass
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -55,7 +58,7 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-gpu",
-                "--single-process",
+                "--disable-blink-features=AutomationControlled",
             ],
         )
         context = browser.new_context(
@@ -63,29 +66,37 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/131.0.0.0 Safari/537.36"
-            )
+            ),
+            locale="pt-BR",
+            viewport={"width": 1280, "height": 800},
         )
-        page = context.new_page()
+        # Oculta a flag que denuncia automação
+        context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+        )
 
-        # Bloqueia recursos pesados para economizar RAM no plano gratuito
-        page.route(
-            "**/*",
-            lambda route: route.abort()
-            if route.request.resource_type in ("image", "media", "font", "stylesheet")
-            else route.continue_(),
-        )
+        page = context.new_page()
         page.on("response", interceptar_resposta)
 
-        page.goto(url_original, wait_until="networkidle", timeout=45000)
+        page.goto(url_original, wait_until="domcontentloaded", timeout=45000)
+
+        # Aguarda até 15s pela chegada do JSON 'details'
+        for _ in range(30):
+            if "json" in dados_capturados:
+                break
+            page.wait_for_timeout(500)
+
+        titulo = page.title()
+        url_final = page.url
         browser.close()
 
     if "json" not in dados_capturados:
         raise RuntimeError(
-            "Não foi possível capturar o JSON 'details'. Verifique se a atividade está pública ('Todos')."
+            f"Não foi possível capturar o JSON 'details'. "
+            f"Título: '{titulo}' | URL final: {url_final} | Status /details: {status_details}"
         )
 
     return dados_capturados["json"]
-
 
 def encontrar_indices(metric_descriptors: list) -> dict:
     indices = {"lat": None, "lon": None, "dist": None, "time": None, "tag": None}
