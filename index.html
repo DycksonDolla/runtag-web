@@ -4,229 +4,72 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RunTag — Mapa de Obstáculos</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; }
     header { padding: 14px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
-    h1 { margin: 0 0 8px; font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
-    .setup-bar {
-      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-      background: #0f172a; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155;
+    h1 { margin: 0 0 10px; font-size: 1.15rem; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+    input {
+      flex: 1; min-width: 240px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 0.95rem;
     }
-    .bm-btn {
-      display: inline-block; padding: 8px 14px; border-radius: 6px;
-      background: #2563eb; color: #fff; text-decoration: none; font-weight: 600;
-      font-size: 0.9rem; cursor: grab; border: 1px dashed #93c5fd;
+    button {
+      padding: 10px 16px; border-radius: 8px; border: none;
+      background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
     }
-    .bm-btn:hover { background: #1d4ed8; }
-    .copy-btn {
-      padding: 8px 12px; border-radius: 6px; border: 1px solid #475569;
-      background: #334155; color: #f8fafc; font-size: 0.85rem; cursor: pointer;
-    }
-    .copy-btn:hover { background: #475569; }
-    .hint { font-size: 0.85rem; color: #cbd5e1; flex: 1; min-width: 200px; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.6; cursor: wait; }
     #status { margin-top: 8px; font-size: 0.85rem; color: #94a3b8; }
-    #status.error { color: #f87171; }
-    #status.ok { color: #4ade80; }
-    #map { flex: 1; width: 100%; }
-    .legend {
-      display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 16px;
-      background: #1e293b; border-top: 1px solid #334155; font-size: 0.82rem;
-    }
-    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+    #mapFrame { flex: 1; width: 100%; border: none; background: #0f172a; }
   </style>
 </head>
 <body>
   <header>
     <h1>🏃 RunTag — Visualizador de Atividade</h1>
-    <div class="setup-bar" id="setupBar">
-      <a id="bmLink" class="bm-btn" href="#">🏃 Abrir no RunTag</a>
-      <button id="copyBtn" class="copy-btn" type="button">Copiar código</button>
-      <span class="hint">
-        <b>Como usar:</b> arraste o botão azul para a barra de favoritos do navegador. Depois, abra qualquer atividade no <b>Garmin Connect</b> e clique no favorito.
-      </span>
+    <div class="bar">
+      <input id="urlInput" type="text" placeholder="Cole o link da atividade do Garmin Connect..." />
+      <button id="loadBtn" type="button">Carregar Mapa</button>
     </div>
-    <div id="status">Aguardando dados do Garmin Connect...</div>
+    <div id="status">Cole o link da atividade e clique em Carregar Mapa.</div>
   </header>
 
-  <div id="map"></div>
+  <iframe id="mapFrame" title="Mapa RunTag"></iframe>
 
-  <div class="legend">
-    <span><i class="dot" style="background:#f59e0b"></i>Buraco</span>
-    <span><i class="dot" style="background:#22c55e"></i>Mato</span>
-    <span><i class="dot" style="background:#a855f7"></i>Animal</span>
-    <span><i class="dot" style="background:#ef4444"></i>Perigo</span>
-  </div>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const TAG_META = {
-      1: { name: "Buraco", color: "#f59e0b" },
-      2: { name: "Mato",   color: "#22c55e" },
-      3: { name: "Animal", color: "#a855f7" },
-      4: { name: "Perigo", color: "#ef4444" }
-    };
+    const API_BASE = "https://runtag-web.onrender.com";
 
-    const map = L.map("map").setView([-26.9194, -49.0661], 13);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap"
-    }).addTo(map);
-
-    const routeLayer = L.layerGroup().addTo(map);
+    const urlInput = document.getElementById("urlInput");
+    const loadBtn = document.getElementById("loadBtn");
     const statusEl = document.getElementById("status");
-    const bmLink = document.getElementById("bmLink");
-    const copyBtn = document.getElementById("copyBtn");
+    const mapFrame = document.getElementById("mapFrame");
 
-    function setStatus(msg, type = "") {
-      statusEl.textContent = msg;
-      statusEl.className = type;
-    }
+    // Acorda o servidor do Render em segundo plano ao abrir a página
+    fetch(`${API_BASE}/health`).catch(() => {});
 
-    // Gera o código do Bookmarklet apontando dinamicamente para a URL atual da Vercel
-    const appOrigin = window.location.origin + window.location.pathname;
-    const bookmarkletCode = "javascript:(" + function(APP_URL) {
-      var m = location.href.match(/activity\/(\d+)/);
-      if (!m) {
-        alert("Abra uma atividade no Garmin Connect antes de clicar em 'Abrir no RunTag'.");
-        return;
-      }
-      var id = m[1];
-      var w = window.open(APP_URL + "?bm=1", "_blank");
-      if (!w) {
-        alert("Permita pop-ups para o Garmin Connect para abrir o RunTag.");
-        return;
-      }
-      var ready = false, payload = null;
-      function send() {
-        if (ready && payload) {
-          w.postMessage({ type: "RUNTAG_DATA", payload: payload }, "*");
-        }
-      }
-      window.addEventListener("message", function(e) {
-        if (e.data === "RUNTAG_READY") { ready = true; send(); }
-      });
-     var hdrs = { "NK": "NT", "DI-Backend": "connectapi.garmin.com" };
-      try {
-        var rawTok = localStorage.getItem("token");
-        if (rawTok) {
-          var tokObj = JSON.parse(rawTok);
-          if (tokObj && tokObj.access_token) {
-            hdrs["Authorization"] = "Bearer " + tokObj.access_token;
-          }
-        }
-      } catch (e) {}
-
-      fetch("/gc-api/activity-service/activity/" + id + "/details?maxChartSize=4000&maxPolylineSize=4000", {
-        credentials: "include",
-        headers: hdrs
-      })
-      .then(function(r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      })
-      .then(function(data) {
-        var poly = (data.geoPolylineDTO && data.geoPolylineDTO.polyline || [])
-          .filter(function(p) { return typeof p.lat === "number" && typeof p.lon === "number"; })
-          .map(function(p) { return [p.lat, p.lon]; });
-
-        var desc = data.metricDescriptors || [];
-        function idx(fn) {
-          var f = desc.find(fn);
-          return f ? f.metricsIndex : -1;
-        }
-        var latI = idx(function(d) { return d.key === "directLatitude"; });
-        var lonI = idx(function(d) { return d.key === "directLongitude"; });
-        var tagI = idx(function(d) {
-          return (d.key && d.key.toLowerCase().indexOf("runtag_marker") !== -1) ||
-                 (d.appID && d.key && d.key.toLowerCase().indexOf("marker") !== -1);
-        });
-
-        var tags = [], last = 0;
-        if (latI !== -1 && lonI !== -1 && tagI !== -1) {
-          var rows = data.activityDetailMetrics || [];
-          for (var i = 0; i < rows.length; i++) {
-            var arr = rows[i].metrics || [];
-            var t = arr[tagI], la = arr[latI], lo = arr[lonI];
-            if (t && t > 0 && la && lo) {
-              if (t !== last) tags.push({ tagId: Math.round(t), lat: la, lon: lo });
-              last = t;
-            } else {
-              last = 0;
-            }
-          }
-        }
-        payload = {
-          activityId: id,
-          polyline: poly,
-          tags: tags,
-          debugKeys: tagI === -1 ? desc.map(function(d) { return d.key; }) : null
-        };
-        send();
-      })
-      .catch(function(err) {
-        payload = { error: "Erro ao ler atividade na Garmin: " + err.message };
-        send();
-      });
-    }.toString() + ")(" + JSON.stringify(appOrigin) + ");";
-
-    bmLink.href = bookmarkletCode;
-    bmLink.addEventListener("click", (e) => {
-      e.preventDefault();
-      alert("Arraste este botão para a barra de favoritos do navegador (não clique nele aqui).");
-    });
-
-    copyBtn.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(bookmarkletCode);
-      copyBtn.textContent = "Copiado!";
-      setTimeout(() => copyBtn.textContent = "Copiar código", 2000);
-    });
-
-    function renderActivity(data) {
-      routeLayer.clearLayers();
-      if (data.error) {
-        setStatus(data.error, "error");
+    function loadActivity() {
+      const url = urlInput.value.trim();
+      if (!url) {
+        statusEl.textContent = "Cole o link da atividade primeiro.";
         return;
       }
 
-      if (data.polyline && data.polyline.length > 0) {
-        const line = L.polyline(data.polyline, { color: "#38bdf8", weight: 4 }).addTo(routeLayer);
-        map.fitBounds(line.getBounds(), { padding: [30, 30] });
-      }
-
-      (data.tags || []).forEach((t, i) => {
-        const meta = TAG_META[t.tagId] || { name: `Tag ${t.tagId}`, color: "#3b82f6" };
-        L.circleMarker([t.lat, t.lon], {
-          radius: 8,
-          fillColor: meta.color,
-          color: "#ffffff",
-          weight: 2,
-          fillOpacity: 0.95
-        })
-        .bindPopup(`<b>${meta.name}</b><br>Marcação #${i + 1}`)
-        .addTo(routeLayer);
-      });
-
-      if (data.debugKeys) {
-        console.log("Chaves retornadas pela Garmin:", data.debugKeys);
-        setStatus(`Rota carregada (${data.polyline.length} pts), mas o campo runtag_marker não foi localizado. Veja o Console (F12).`, "error");
-      } else {
-        setStatus(`Atividade #${data.activityId} carregada: ${data.tags.length} marcação(ões) encontrada(s).`, "ok");
-      }
+      loadBtn.disabled = true;
+      statusEl.textContent = "Lendo atividade na Garmin e gerando mapa (pode levar até 40s na primeira vez)...";
+      mapFrame.src = `${API_BASE}/mapa?url=${encodeURIComponent(url)}`;
     }
 
-    // Recebe os dados enviados pelo Bookmarklet
-    window.addEventListener("message", (event) => {
-      if (event.data && event.data.type === "RUNTAG_DATA") {
-        renderActivity(event.data.payload);
+    mapFrame.addEventListener("load", () => {
+      if (mapFrame.src) {
+        loadBtn.disabled = false;
+        statusEl.textContent = "Mapa carregado.";
       }
     });
 
-    // Avisa a aba do Garmin Connect que o RunTag está pronto para receber o JSON
-    if (window.opener) {
-      setStatus("Recebendo dados da atividade do Garmin Connect...");
-      window.opener.postMessage("RUNTAG_READY", "*");
-    }
+    loadBtn.addEventListener("click", loadActivity);
+    urlInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadActivity();
+    });
   </script>
 </body>
 </html>
