@@ -1,4 +1,4 @@
 fastapi
 uvicorn
 folium
-playwright
+playwright==1.66.1
