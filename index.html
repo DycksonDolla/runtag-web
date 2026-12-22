@@ -106,9 +106,20 @@
       window.addEventListener("message", function(e) {
         if (e.data === "RUNTAG_READY") { ready = true; send(); }
       });
+     var hdrs = { "NK": "NT", "DI-Backend": "connectapi.garmin.com" };
+      try {
+        var rawTok = localStorage.getItem("token");
+        if (rawTok) {
+          var tokObj = JSON.parse(rawTok);
+          if (tokObj && tokObj.access_token) {
+            hdrs["Authorization"] = "Bearer " + tokObj.access_token;
+          }
+        }
+      } catch (e) {}
+
       fetch("/gc-api/activity-service/activity/" + id + "/details?maxChartSize=4000&maxPolylineSize=4000", {
         credentials: "include",
-        headers: { "NK": "NT" }
+        headers: hdrs
       })
       .then(function(r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
