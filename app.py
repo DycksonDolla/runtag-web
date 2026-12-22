@@ -31,14 +31,21 @@ TAGS_CONFIG = {
 _browser_lock = threading.Lock()
 
 
-def extrair_info_url(url: str) -> tuple[str, dict]:
-    match = re.search(r"/activity/(\d+)", url)
+def extrair_info_url(texto: str) -> tuple[str, str, dict]:
+    # Extrai apenas o link https://... caso venha com texto do app da Garmin
+    url_match = re.search(r"https?://\S+", texto)
+    if not url_match:
+        raise ValueError("Nenhuma URL válida encontrada no texto colado.")
+    url_limpa = url_match.group(0)
+
+    match = re.search(r"/activity/(\d+)", url_limpa)
     if not match:
         raise ValueError("URL inválida. Não foi possível encontrar o ID da atividade.")
+
     activity_id = match.group(1)
-    parsed = urlparse(url)
+    parsed = urlparse(url_limpa)
     query_params = {k: v[0] for k, v in parse_qs(parsed.query).items()}
-    return activity_id, query_params
+    return url_limpa, activity_id, query_params
 
 
 def baixar_details_json(url_original: str, activity_id: str) -> dict:
@@ -271,8 +278,8 @@ def health():
 @app.get("/mapa", response_class=HTMLResponse)
 def gerar_mapa(url: str = Query(..., description="URL da atividade no Garmin Connect")):
     try:
-        activity_id, _ = extrair_info_url(url)
-        dados = baixar_details_json(url, activity_id)
+        url_limpa, activity_id, _ = extrair_info_url(url)
+        dados = baixar_details_json(url_limpa, activity_id)
         rota, tags = extrair_rota_e_tags(dados)
         return HTMLResponse(content=gerar_mapa_html(rota, tags), status_code=200)
     except Exception as e:
