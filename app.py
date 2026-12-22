@@ -1,4 +1,6 @@
+import gc
 import re
+import threading
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlparse, parse_qs
 
@@ -26,6 +28,8 @@ TAGS_CONFIG = {
     4: {"nome": "Perigo", "cor": "red",    "icone": "warning-sign"},
 }
 
+_browser_lock = threading.Lock()
+
 
 def extrair_info_url(url: str) -> tuple[str, dict]:
     match = re.search(r"/activity/(\d+)", url)
@@ -51,43 +55,59 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
                 except Exception:
                     pass
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=[
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-                "--disable-blink-features=AutomationControlled",
-            ],
-        )
-        context = browser.new_context(
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-            locale="pt-BR",
-            viewport={"width": 1280, "height": 800},
-        )
-        context.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-        )
+    with _browser_lock:
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(
+                    headless=True,
+                    args=[
+                        "--no-sandbox",
+                        "--disable-setuid-sandbox",
+                        "--disable-dev-shm-usage",
+                        "--disable-gpu",
+                        "--disable-extensions",
+                        "--disable-blink-features=AutomationControlled",
+                    ],
+                )
+                try:
+                    context = browser.new_context(
+                        user_agent=(
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                            "AppleWebKit/537.36 (KHTML, like Gecko) "
+                            "Chrome/131.0.0.0 Safari/537.36"
+                        ),
+                        locale="pt-BR",
+                        viewport={"width": 800, "height": 600},
+                    )
+                    context.add_init_script(
+                        "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+                    )
 
-        page = context.new_page()
-        page.on("response", interceptar_resposta)
+                    page = context.new_page()
 
-        page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
+                    # Bloqueia apenas mídia pesada e tiles de mapa (mantém JS e CSS)
+                    page.route(
+                        "**/*",
+                        lambda route: route.abort()
+                        if route.request.resource_type in ("image", "media", "font")
+                        or any(d in route.request.url for d in ("mapbox", "tile.", "google-analytics", "doubleclick"))
+                        else route.continue_(),
+                    )
+                    page.on("response", interceptar_resposta)
 
-        # Aguarda até 40s (80 x 500ms) pela chegada do JSON 'details'
-        for _ in range(80):
-            if "json" in dados_capturados:
-                break
-            page.wait_for_timeout(500)
+                    page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
 
-        titulo = page.title()
-        browser.close()
+                    # Aguarda até 40s (80 x 500ms) pela chegada do JSON 'details'
+                    for _ in range(80):
+                        if "json" in dados_capturados:
+                            break
+                        page.wait_for_timeout(500)
+
+                    titulo = page.title()
+                finally:
+                    browser.close()
+        finally:
+            gc.collect()
 
     if "json" not in dados_capturados:
         raise RuntimeError(
@@ -96,6 +116,7 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
         )
 
     return dados_capturados["json"]
+
 
 def encontrar_indices(metric_descriptors: list) -> dict:
     indices = {"lat": None, "lon": None, "dist": None, "time": None, "tag": None}
