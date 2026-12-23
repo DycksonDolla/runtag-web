@@ -4,14 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RunTag — Mapa de Obstáculos</title>
-  
   <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="apple-touch-icon" href="/icon.png" />
-
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    header { padding: 12px 16px; background: #1e293b; border-bottom: 1px solid #334155; }
+    body {
+      margin: 0;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header { padding: 12px 16px; background: #1e293b; border-bottom: 1px solid #334155; flex-shrink: 0; }
     .top-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
     h1 { margin: 0; font-size: 1.1rem; }
     .lang-switch { display: flex; gap: 4px; background: #0f172a; padding: 3px; border-radius: 8px; border: 1px solid #334155; }
@@ -22,7 +29,7 @@
     .lang-btn.active { background: #2563eb; color: #fff; }
     .bar { display: flex; gap: 8px; flex-wrap: wrap; }
     input {
-      flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px;
+      flex: 1; min-width: 200px; padding: 10px 12px; border-radius: 8px;
       border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 0.95rem;
     }
     button.primary {
@@ -49,19 +56,30 @@
     #mapFrame { flex: 1; width: 100%; height: 100%; border: none; background: #0f172a; }
     aside#sidebar {
       width: 320px; max-width: 85vw; background: #1e293b; border-left: 1px solid #334155;
-      display: flex; flex-direction: column; transition: width 0.2s ease;
+      display: flex; flex-direction: column; height: 100%; min-height: 0;
     }
     aside#sidebar.hidden { display: none; }
     .sidebar-header {
       padding: 12px 14px; border-bottom: 1px solid #334155;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink: 0;
     }
+    .sidebar-title-group { display: flex; align-items: center; gap: 8px; }
     .sidebar-header h2 { margin: 0; font-size: 0.95rem; }
     .badge-count {
       background: #0f172a; color: #38bdf8; padding: 2px 8px;
       border-radius: 999px; font-size: 0.8rem; font-weight: 700;
     }
-    .event-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .close-btn {
+      background: #0f172a; border: 1px solid #334155; color: #e2e8f0;
+      border-radius: 6px; width: 30px; height: 30px; font-size: 1rem;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .close-btn:hover { background: #334155; }
+    .sidebar-actions {
+      padding: 10px 14px; border-bottom: 1px solid #334155; flex-shrink: 0;
+    }
+    .sidebar-actions button { width: 100%; }
+    .event-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
     .event-empty { color: #94a3b8; font-size: 0.85rem; text-align: center; padding: 24px 12px; }
     .event-card {
       background: #0f172a; border: 1px solid #334155; border-radius: 8px;
@@ -79,13 +97,17 @@
       margin-top: 4px; font-size: 0.8rem; color: #38bdf8; text-decoration: none; font-weight: 600;
     }
     .maps-link:hover { text-decoration: underline; }
-    .sidebar-footer { padding: 10px 14px; border-top: 1px solid #334155; }
-    .sidebar-footer button { width: 100%; }
 
     @media (max-width: 768px) {
+      header { padding: 10px 12px; }
+      .top-row { margin-bottom: 8px; }
+      h1 { font-size: 1rem; }
+      input { min-width: 100%; font-size: 0.9rem; padding: 8px 10px; }
+      button.primary, button.secondary { flex: 1; padding: 8px 12px; font-size: 0.85rem; }
       aside#sidebar {
         position: absolute; right: 0; top: 0; bottom: 0; z-index: 20;
-        box-shadow: -6px 0 20px rgba(0, 0, 0, 0.5);
+        width: 85vw; max-width: 340px;
+        box-shadow: -6px 0 20px rgba(0, 0, 0, 0.55);
       }
     }
   </style>
@@ -117,14 +139,17 @@
 
     <aside id="sidebar">
       <div class="sidebar-header">
-        <h2 id="sidebarTitle">Eventos marcados</h2>
-        <span id="eventCount" class="badge-count">0</span>
+        <div class="sidebar-title-group">
+          <h2 id="sidebarTitle">Eventos marcados</h2>
+          <span id="eventCount" class="badge-count">0</span>
+        </div>
+        <button id="closeSidebarBtn" class="close-btn" type="button" aria-label="Recolher painel">✕</button>
+      </div>
+      <div class="sidebar-actions">
+        <button id="csvBtn" class="secondary" type="button" disabled>⬇ Baixar CSV</button>
       </div>
       <div id="eventList" class="event-list">
         <div class="event-empty" id="emptyMsg">Nenhum evento carregado ainda.</div>
-      </div>
-      <div class="sidebar-footer">
-        <button id="csvBtn" class="secondary" type="button" disabled>⬇ Baixar CSV</button>
       </div>
     </aside>
   </div>
@@ -185,6 +210,7 @@
     const urlInput = document.getElementById("urlInput");
     const loadBtn = document.getElementById("loadBtn");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
+    const closeSidebarBtn = document.getElementById("closeSidebarBtn");
     const statusEl = document.getElementById("status");
     const timerEl = document.getElementById("timer");
     const mapFrame = document.getElementById("mapFrame");
@@ -195,6 +221,11 @@
     const csvBtn = document.getElementById("csvBtn");
     const langPtBtn = document.getElementById("langPt");
     const langEnBtn = document.getElementById("langEn");
+
+    // No celular, inicia com o painel lateral recolhido para liberar o mapa
+    if (window.innerWidth <= 768) {
+      sidebar.classList.add("hidden");
+    }
 
     // Acorda o servidor em segundo plano ao abrir a página
     fetch(`${API_BASE}/health`).catch(() => {});
@@ -356,6 +387,10 @@
 
     toggleSidebarBtn.addEventListener("click", () => {
       sidebar.classList.toggle("hidden");
+    });
+
+    closeSidebarBtn.addEventListener("click", () => {
+      sidebar.classList.add("hidden");
     });
 
     csvBtn.addEventListener("click", downloadCSV);
