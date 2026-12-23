@@ -7,7 +7,7 @@ from urllib.parse import urlparse, parse_qs
 import folium
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from playwright.sync_api import sync_playwright
 
 app = FastAPI()
@@ -22,17 +22,43 @@ app.add_middleware(
 BRT = timezone(timedelta(hours=-3))
 
 TAGS_CONFIG = {
-    1: {"nome": "Buraco", "cor": "orange", "icone": "exclamation-sign"},
-    2: {"nome": "Mato",   "cor": "green",  "icone": "leaf"},
-    3: {"nome": "Animal", "cor": "blue",   "icone": "paw"},
-    4: {"nome": "Perigo", "cor": "red",    "icone": "warning-sign"},
+    1: {"pt": "Buraco", "en": "Pothole", "cor": "orange", "hex": "#f97316", "icone": "exclamation-sign"},
+    2: {"pt": "Mato",   "en": "Overgrown", "cor": "green", "hex": "#22c55e", "icone": "leaf"},
+    3: {"pt": "Animal", "en": "Animal",  "cor": "blue",   "hex": "#3b82f6", "icone": "paw"},
+    4: {"pt": "Perigo", "en": "Danger",  "cor": "red",    "hex": "#ef4444", "icone": "warning-sign"},
+}
+
+MAP_STRINGS = {
+    "pt": {
+        "streets": "Google Ruas",
+        "satellite": "Google Satélite",
+        "esri": "Esri Satélite",
+        "route": "Percurso RunTag",
+        "start": "Início da Corrida",
+        "end": "Fim da Corrida",
+        "distance": "Distância",
+        "time": "Horário",
+        "coord": "Coord",
+        "open_maps": "Abrir no Google Maps",
+    },
+    "en": {
+        "streets": "Google Streets",
+        "satellite": "Google Satellite",
+        "esri": "Esri Satellite",
+        "route": "RunTag Route",
+        "start": "Run Start",
+        "end": "Run Finish",
+        "distance": "Distance",
+        "time": "Time",
+        "coord": "Coords",
+        "open_maps": "Open in Google Maps",
+    },
 }
 
 _browser_lock = threading.Lock()
 
 
 def extrair_info_url(texto: str) -> tuple[str, str, dict]:
-    # Extrai apenas o link https://... caso venha com texto do app da Garmin
     url_match = re.search(r"https?://\S+", texto)
     if not url_match:
         raise ValueError("Nenhuma URL válida encontrada no texto colado.")
@@ -92,7 +118,6 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
 
                     page = context.new_page()
 
-                    # Bloqueia apenas mídia pesada e tiles de mapa (mantém JS e CSS)
                     page.route(
                         "**/*",
                         lambda route: route.abort()
@@ -104,7 +129,6 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
 
                     page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
 
-                    # Aguarda até 40s (80 x 500ms) pela chegada do JSON 'details'
                     for _ in range(80):
                         if "json" in dados_capturados:
                             break
@@ -184,12 +208,21 @@ def extrair_rota_e_tags(dados: dict):
                 )
                 horario = datetime.fromtimestamp(ts_ms / 1000, tz=BRT).strftime("%H:%M:%S") if ts_ms else "-"
 
+                info = TAGS_CONFIG.get(
+                    tag_id,
+                    {"pt": f"Tag {tag_id}", "en": f"Tag {tag_id}", "cor": "purple", "hex": "#a855f7", "icone": "info-sign"},
+                )
+
                 tags.append({
                     "id": tag_id,
-                    "lat": lat,
-                    "lon": lon,
-                    "dist_km": dist_m / 1000.0,
+                    "name_pt": info["pt"],
+                    "name_en": info["en"],
+                    "color": info["hex"],
+                    "lat": round(lat, 6),
+                    "lon": round(lon, 6),
+                    "dist_km": round(dist_m / 1000.0, 2),
                     "horario": horario,
+                    "maps_url": f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}",
                 })
 
             ultimo_tag_id = tag_id
@@ -197,16 +230,19 @@ def extrair_rota_e_tags(dados: dict):
     return rota, tags
 
 
-def gerar_mapa_html(rota, tags) -> str:
+def gerar_mapa_html(rota, tags, lang: str = "pt") -> str:
     if not rota:
         raise ValueError("Nenhum ponto de GPS encontrado na atividade.")
+
+    lang = "en" if lang == "en" else "pt"
+    s = MAP_STRINGS[lang]
 
     mapa = folium.Map(location=rota[0], zoom_start=17, max_zoom=22, tiles=None)
 
     folium.TileLayer(
         tiles="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}",
         attr="Google Maps",
-        name="Google Ruas",
+        name=s["streets"],
         max_zoom=22,
         max_native_zoom=21,
     ).add_to(mapa)
@@ -214,7 +250,7 @@ def gerar_mapa_html(rota, tags) -> str:
     folium.TileLayer(
         tiles="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
         attr="Google Satellite",
-        name="Google Satélite",
+        name=s["satellite"],
         max_zoom=22,
         max_native_zoom=20,
     ).add_to(mapa)
@@ -222,7 +258,7 @@ def gerar_mapa_html(rota, tags) -> str:
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri",
-        name="Esri Satélite",
+        name=s["esri"],
         max_zoom=22,
         max_native_zoom=19,
     ).add_to(mapa)
@@ -232,36 +268,38 @@ def gerar_mapa_html(rota, tags) -> str:
         color="#1f77b4",
         weight=4,
         opacity=0.85,
-        tooltip="Percurso RunTag",
+        tooltip=s["route"],
     ).add_to(mapa)
 
     folium.Marker(
         location=rota[0],
-        popup="Início da Corrida",
+        popup=s["start"],
         icon=folium.Icon(color="darkgreen", icon="play"),
     ).add_to(mapa)
 
     folium.Marker(
         location=rota[-1],
-        popup="Fim da Corrida",
+        popup=s["end"],
         icon=folium.Icon(color="black", icon="stop"),
     ).add_to(mapa)
 
     for tag in tags:
         info = TAGS_CONFIG.get(
             tag["id"],
-            {"nome": f"Tag {tag['id']}", "cor": "purple", "icone": "info-sign"},
+            {"pt": f"Tag {tag['id']}", "en": f"Tag {tag['id']}", "cor": "purple", "icone": "info-sign"},
         )
+        nome = info[lang]
         popup_html = (
-            f"<b>{info['nome']}</b><br>"
-            f"Distância: {tag['dist_km']:.2f} km<br>"
-            f"Horário: {tag['horario']}<br>"
-            f"Coord: {tag['lat']:.6f}, {tag['lon']:.6f}"
+            f"<b>{nome}</b><br>"
+            f"{s['distance']}: {tag['dist_km']:.2f} km<br>"
+            f"{s['time']}: {tag['horario']}<br>"
+            f"{s['coord']}: {tag['lat']:.6f}, {tag['lon']:.6f}<br>"
+            f"<a href='{tag['maps_url']}' target='_blank' rel='noopener'>{s['open_maps']} ↗</a>"
         )
         folium.Marker(
             location=(tag["lat"], tag["lon"]),
-            popup=folium.Popup(popup_html, max_width=220),
-            tooltip=f"{info['nome']} ({tag['dist_km']:.2f} km)",
+            popup=folium.Popup(popup_html, max_width=240),
+            tooltip=f"{nome} ({tag['dist_km']:.2f} km)",
             icon=folium.Icon(color=info["cor"], icon=info["icone"]),
         ).add_to(mapa)
 
@@ -276,14 +314,39 @@ def health():
 
 
 @app.get("/mapa", response_class=HTMLResponse)
-def gerar_mapa(url: str = Query(..., description="URL da atividade no Garmin Connect")):
+def gerar_mapa(
+    url: str = Query(..., description="URL da atividade no Garmin Connect"),
+    lang: str = Query("pt", description="Idioma: pt ou en"),
+):
     try:
         url_limpa, activity_id, _ = extrair_info_url(url)
         dados = baixar_details_json(url_limpa, activity_id)
         rota, tags = extrair_rota_e_tags(dados)
-        return HTMLResponse(content=gerar_mapa_html(rota, tags), status_code=200)
+        return HTMLResponse(content=gerar_mapa_html(rota, tags, lang=lang), status_code=200)
     except Exception as e:
         return HTMLResponse(
             content=f"<p style='font-family:sans-serif;color:#ef4444;padding:16px'><b>Erro:</b> {str(e)}</p>",
             status_code=500,
         )
+
+
+@app.get("/api/atividade")
+def obter_atividade(
+    url: str = Query(..., description="URL da atividade no Garmin Connect"),
+    lang: str = Query("pt", description="Idioma: pt ou en"),
+):
+    try:
+        url_limpa, activity_id, _ = extrair_info_url(url)
+        dados = baixar_details_json(url_limpa, activity_id)
+        rota, tags = extrair_rota_e_tags(dados)
+        html = gerar_mapa_html(rota, tags, lang=lang)
+        return JSONResponse(
+            content={
+                "activity_id": activity_id,
+                "events": tags,
+                "html": html,
+            },
+            status_code=200,
+        )
+    except Exception as e:
+        return JSONResponse(content={"error": str(e)}, status_code=500)
