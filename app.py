@@ -22,10 +22,10 @@ app.add_middleware(
 BRT = timezone(timedelta(hours=-3))
 
 TAGS_CONFIG = {
-    1: {"pt": "Buraco", "en": "Pothole", "cor": "orange", "hex": "#f97316", "icone": "exclamation-sign"},
-    2: {"pt": "Mato",   "en": "Overgrown", "cor": "green", "hex": "#22c55e", "icone": "leaf"},
-    3: {"pt": "Animal", "en": "Animal",  "cor": "blue",   "hex": "#3b82f6", "icone": "paw"},
-    4: {"pt": "Perigo", "en": "Danger",  "cor": "red",    "hex": "#ef4444", "icone": "warning-sign"},
+    1: {"pt": "Buraco", "en": "Pothole",   "cor": "orange", "hex": "#f97316", "icone": "exclamation-sign"},
+    2: {"pt": "Mato",   "en": "Overgrown", "cor": "green",  "hex": "#22c55e", "icone": "leaf"},
+    3: {"pt": "Animal", "en": "Animal",    "cor": "blue",   "hex": "#3b82f6", "icone": "paw"},
+    4: {"pt": "Perigo", "en": "Danger",    "cor": "red",    "hex": "#ef4444", "icone": "warning-sign"},
 }
 
 MAP_STRINGS = {
@@ -55,6 +55,17 @@ MAP_STRINGS = {
     },
 }
 
+ERROR_STRINGS = {
+    "pt": {
+        "private": "Atividade privada ou indisponível. No Garmin Connect, altere a privacidade da atividade para 'Todos' e tente novamente.",
+        "timeout": "Não foi possível carregar os dados da atividade a tempo. Verifique se o link está correto e se a atividade está pública ('Todos').",
+    },
+    "en": {
+        "private": "Private or unavailable activity. In Garmin Connect, set the activity privacy to 'Everyone' and try again.",
+        "timeout": "Could not load activity data in time. Check if the link is valid and the activity privacy is set to 'Everyone'.",
+    },
+}
+
 _browser_lock = threading.Lock()
 
 
@@ -74,15 +85,20 @@ def extrair_info_url(texto: str) -> tuple[str, str, dict]:
     return url_limpa, activity_id, query_params
 
 
-def baixar_details_json(url_original: str, activity_id: str) -> dict:
+def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -> dict:
+    lang = "en" if lang == "en" else "pt"
     dados_capturados = {}
     chamadas_api = []
+    acesso_negado = False
 
     def interceptar_resposta(response):
+        nonlocal acesso_negado
         url = response.url
         if "activity" in url and ("details" in url or "gc-api" in url or "activity-service" in url):
             chamadas_api.append(f"{response.status} {url.split('?')[0]}")
-            if "details" in url and response.status == 200:
+            if response.status in (401, 403):
+                acesso_negado = True
+            elif "details" in url and response.status == 200:
                 try:
                     dados_capturados["json"] = response.json()
                 except Exception:
@@ -129,22 +145,29 @@ def baixar_details_json(url_original: str, activity_id: str) -> dict:
 
                     page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
 
-                    for _ in range(80):
+                    for i in range(80):
                         if "json" in dados_capturados:
                             break
+                        if acesso_negado:
+                            break
+                        url_atual = page.url.lower()
+                        if "sso.garmin.com" in url_atual or "/signin" in url_atual:
+                            acesso_negado = True
+                            break
+                        if i >= 16 and not chamadas_api and page.title().strip() == "Garmin Connect":
+                            acesso_negado = True
+                            break
                         page.wait_for_timeout(500)
-
-                    titulo = page.title()
                 finally:
                     browser.close()
         finally:
             gc.collect()
 
+    if acesso_negado:
+        raise PermissionError(ERROR_STRINGS[lang]["private"])
+
     if "json" not in dados_capturados:
-        raise RuntimeError(
-            f"JSON 'details' não capturado em 40s. "
-            f"Título: '{titulo}' | APIs vistas: {chamadas_api[:10]}"
-        )
+        raise RuntimeError(ERROR_STRINGS[lang]["timeout"])
 
     return dados_capturados["json"]
 
@@ -320,7 +343,7 @@ def gerar_mapa(
 ):
     try:
         url_limpa, activity_id, _ = extrair_info_url(url)
-        dados = baixar_details_json(url_limpa, activity_id)
+        dados = baixar_details_json(url_limpa, activity_id, lang=lang)
         rota, tags = extrair_rota_e_tags(dados)
         return HTMLResponse(content=gerar_mapa_html(rota, tags, lang=lang), status_code=200)
     except Exception as e:
@@ -337,7 +360,7 @@ def obter_atividade(
 ):
     try:
         url_limpa, activity_id, _ = extrair_info_url(url)
-        dados = baixar_details_json(url_limpa, activity_id)
+        dados = baixar_details_json(url_limpa, activity_id, lang=lang)
         rota, tags = extrair_rota_e_tags(dados)
         html = gerar_mapa_html(rota, tags, lang=lang)
         return JSONResponse(
