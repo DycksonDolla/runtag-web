@@ -44,6 +44,18 @@
     }
     button.secondary:hover:not(:disabled) { background: #334155; }
     button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.whatsapp-copy {
+      padding: 9px 10px; border-radius: 8px; border: 1px solid #15803d;
+      background: #16a34a; color: #fff; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+    }
+    button.whatsapp-copy:hover:not(:disabled) { background: #15803d; }
+    button.whatsapp-copy:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.whatsapp-open {
+      padding: 9px 10px; border-radius: 8px; border: 1px solid #166534;
+      background: #14532d; color: #dcfce7; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+    }
+    button.whatsapp-open:hover:not(:disabled) { background: #166534; }
+    button.whatsapp-open:disabled { opacity: 0.45; cursor: not-allowed; }
     .status-row {
       margin-top: 8px; display: flex; justify-content: space-between; align-items: center;
       gap: 12px; flex-wrap: wrap; font-size: 0.85rem; color: #94a3b8;
@@ -77,8 +89,9 @@
     .close-btn:hover { background: #334155; }
     .sidebar-actions {
       padding: 10px 14px; border-bottom: 1px solid #334155; flex-shrink: 0;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
     }
-    .sidebar-actions button { width: 100%; }
+    .sidebar-actions #csvBtn { grid-column: 1 / -1; width: 100%; }
     .event-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
     .event-empty { color: #94a3b8; font-size: 0.85rem; text-align: center; padding: 24px 12px; }
     .event-card {
@@ -147,6 +160,8 @@
       </div>
       <div class="sidebar-actions">
         <button id="csvBtn" class="secondary" type="button" disabled>⬇ Baixar CSV</button>
+        <button id="waCopyBtn" class="whatsapp-copy" type="button" disabled>📋 Copiar WhatsApp</button>
+        <button id="waShareBtn" class="whatsapp-open" type="button" disabled>↗ Enviar</button>
       </div>
       <div id="eventList" class="event-list">
         <div class="event-empty" id="emptyMsg">Nenhum evento carregado ainda.</div>
@@ -169,6 +184,12 @@
         emptyInitial: "Nenhum evento carregado ainda.",
         emptyNoTags: "Nenhuma tag foi registrada nesta atividade.",
         downloadCsv: "⬇ Baixar CSV",
+        copyWhatsApp: "📋 Copiar WhatsApp",
+        copiedWhatsApp: "✓ Copiado!",
+        shareWhatsApp: "↗ Enviar",
+        waHeader: (n) => `🏃 *RunTag — Eventos Marcados* (${n})`,
+        waActivityLabel: "Atividade Garmin",
+        waTooLong: "Resumo muito longo para abrir direto pelo link. O texto completo foi copiado — basta colar no WhatsApp!",
         statusIdle: "Cole o link da atividade e clique em Carregar Mapa.",
         statusEmptyUrl: "Cole o link da atividade primeiro.",
         statusLoading: "Lendo atividade na Garmin e gerando mapa...",
@@ -188,6 +209,12 @@
         emptyInitial: "No events loaded yet.",
         emptyNoTags: "No tags were recorded in this activity.",
         downloadCsv: "⬇ Download CSV",
+        copyWhatsApp: "📋 Copy WhatsApp",
+        copiedWhatsApp: "✓ Copied!",
+        shareWhatsApp: "↗ Send",
+        waHeader: (n) => `🏃 *RunTag — Tagged Events* (${n})`,
+        waActivityLabel: "Garmin Activity",
+        waTooLong: "Summary is too long for a direct link. The full text was copied — just paste it into WhatsApp!",
         statusIdle: "Paste an activity link and click Load Map.",
         statusEmptyUrl: "Please paste an activity link first.",
         statusLoading: "Fetching Garmin activity and generating map...",
@@ -201,9 +228,11 @@
     let currentLang = "pt";
     let currentEvents = [];
     let currentActivityId = "atividade";
+    let currentActivityUrl = "";
     let hasLoaded = false;
     let isLoading = false;
     let timerInterval = null;
+    let copyFeedbackTimer = null;
     let startTime = 0;
 
     const titleEl = document.getElementById("titleEl");
@@ -219,6 +248,8 @@
     const eventCount = document.getElementById("eventCount");
     const eventList = document.getElementById("eventList");
     const csvBtn = document.getElementById("csvBtn");
+    const waCopyBtn = document.getElementById("waCopyBtn");
+    const waShareBtn = document.getElementById("waShareBtn");
     const langPtBtn = document.getElementById("langPt");
     const langEnBtn = document.getElementById("langEn");
 
@@ -230,6 +261,10 @@
     // Acorda o servidor em segundo plano ao abrir a página
     fetch(`${API_BASE}/health`).catch(() => {});
 
+    function getEventName(ev) {
+      return currentLang === "en" ? (ev.name_en || ev.name_pt) : (ev.name_pt || ev.name_en);
+    }
+
     function applyTranslations() {
       const t = I18N[currentLang];
       document.title = t.pageTitle;
@@ -240,6 +275,8 @@
       toggleSidebarBtn.textContent = t.eventsBtn(currentEvents.length);
       sidebarTitle.textContent = t.sidebarTitle;
       csvBtn.textContent = t.downloadCsv;
+      waCopyBtn.textContent = t.copyWhatsApp;
+      waShareBtn.textContent = t.shareWhatsApp;
 
       if (!hasLoaded && !isLoading) {
         statusEl.textContent = t.statusIdle;
@@ -253,11 +290,14 @@
 
     function renderEvents() {
       const t = I18N[currentLang];
+      const noEvents = currentEvents.length === 0;
       eventCount.textContent = currentEvents.length;
       toggleSidebarBtn.textContent = t.eventsBtn(currentEvents.length);
-      csvBtn.disabled = currentEvents.length === 0;
+      csvBtn.disabled = noEvents;
+      waCopyBtn.disabled = noEvents;
+      waShareBtn.disabled = noEvents;
 
-      if (currentEvents.length === 0) {
+      if (noEvents) {
         const msg = hasLoaded ? t.emptyNoTags : t.emptyInitial;
         eventList.innerHTML = `<div class="event-empty">${msg}</div>`;
         return;
@@ -265,7 +305,7 @@
 
       eventList.innerHTML = currentEvents
         .map((ev, index) => {
-          const name = currentLang === "en" ? ev.name_en : ev.name_pt;
+          const name = getEventName(ev);
           return `
             <div class="event-card">
               <div class="event-card-top">
@@ -328,6 +368,7 @@
         const elapsed = stopTimer();
         hasLoaded = true;
         currentActivityId = data.activity_id || "atividade";
+        currentActivityUrl = url;
         currentEvents = data.events || [];
 
         mapFrame.srcdoc = data.html;
@@ -350,7 +391,7 @@
       const rows = [
         t.csvHeaders.join(","),
         ...currentEvents.map((ev) => {
-          const name = currentLang === "en" ? ev.name_en : ev.name_pt;
+          const name = getEventName(ev);
           return [
             `"${name.replace(/"/g, '""')}"`,
             ev.lat.toFixed(6),
@@ -375,6 +416,75 @@
       URL.revokeObjectURL(url);
     }
 
+    function buildWhatsAppMessage() {
+      const t = I18N[currentLang];
+      const counts = currentEvents.reduce((acc, ev) => {
+        const name = getEventName(ev);
+        acc[name] = (acc[name] || 0) + 1;
+        return acc;
+      }, {});
+
+      const summaryLine = Object.entries(counts)
+        .map(([name, qty]) => `${qty} ${name}`)
+        .join(" · ");
+
+      const items = currentEvents.map((ev, index) => {
+        const name = getEventName(ev);
+        return `*#${index + 1} ${name}* (${ev.dist_km.toFixed(2)} km • ${ev.horario})\n📍 ${ev.maps_url}`;
+      });
+
+      const footer = currentActivityUrl
+        ? `\n\n🔗 ${t.waActivityLabel}: ${currentActivityUrl}`
+        : "";
+
+      return `${t.waHeader(currentEvents.length)}\n📊 ${summaryLine}\n\n${items.join("\n\n")}${footer}`;
+    }
+
+    async function copyToClipboard(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      }
+    }
+
+    async function copyWhatsApp() {
+      if (currentEvents.length === 0) return;
+      const t = I18N[currentLang];
+      await copyToClipboard(buildWhatsAppMessage());
+
+      clearTimeout(copyFeedbackTimer);
+      waCopyBtn.textContent = t.copiedWhatsApp;
+      copyFeedbackTimer = setTimeout(() => {
+        waCopyBtn.textContent = I18N[currentLang].copyWhatsApp;
+      }, 2000);
+    }
+
+    async function shareWhatsApp() {
+      if (currentEvents.length === 0) return;
+      const t = I18N[currentLang];
+      const text = buildWhatsAppMessage();
+      const encoded = encodeURIComponent(text);
+
+      if (encoded.length > 3500) {
+        await copyToClipboard(text);
+        alert(t.waTooLong);
+        return;
+      }
+
+      window.open(`https://wa.me/?text=${encoded}`, "_blank", "noopener,noreferrer");
+    }
+
     langPtBtn.addEventListener("click", () => {
       currentLang = "pt";
       applyTranslations();
@@ -394,6 +504,8 @@
     });
 
     csvBtn.addEventListener("click", downloadCSV);
+    waCopyBtn.addEventListener("click", copyWhatsApp);
+    waShareBtn.addEventListener("click", shareWhatsApp);
     loadBtn.addEventListener("click", loadActivity);
     urlInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") loadActivity();
