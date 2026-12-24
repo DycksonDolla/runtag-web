@@ -1,25 +1,36 @@
 import gc
+import io
+import math
 import re
+import struct
 import threading
+import zipfile
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import folium
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from playwright.sync_api import sync_playwright
+
+try:
+    from fitparse import FitFile  # type: ignore
+except ImportError:  # pragma: no cover
+    FitFile = None
 
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
 BRT = timezone(timedelta(hours=-3))
+SEMICIRCLES_TO_DEG = 180.0 / (2**31)
 
 TAGS_CONFIG = {
     1: {"pt": "Buraco", "en": "Pothole",   "cor": "orange", "hex": "#f97316", "icone": "exclamation-sign"},
@@ -59,14 +70,26 @@ ERROR_STRINGS = {
     "pt": {
         "private": "Atividade privada ou indisponível. No Garmin Connect, altere a privacidade da atividade para 'Todos' e tente novamente.",
         "timeout": "Não foi possível carregar os dados da atividade a tempo. Verifique se o link está correto e se a atividade está pública ('Todos').",
+        "invalid_file": "Envie um arquivo válido com extensão .fit ou .zip.",
+        "empty_zip": "O arquivo .zip não contém nenhum arquivo .fit válido.",
+        "no_gps": "Nenhum ponto de GPS encontrado no arquivo .FIT.",
+        "fit_parse": "Não foi possível ler o arquivo .FIT. Verifique se ele não está corrompido.",
     },
     "en": {
         "private": "Private or unavailable activity. In Garmin Connect, set the activity privacy to 'Everyone' and try again.",
         "timeout": "Could not load activity data in time. Check if the link is valid and the activity privacy is set to 'Everyone'.",
+        "invalid_file": "Please upload a valid .fit or .zip file.",
+        "empty_zip": "The .zip archive does not contain any valid .fit file.",
+        "no_gps": "No GPS points found in the .FIT file.",
+        "fit_parse": "Could not parse the .FIT file. Check if it is not corrupted.",
     },
 }
 
 _browser_lock = threading.Lock()
+
+
+def _normalizar_lang(lang: str) -> str:
+    return "en" if lang == "en" else "pt"
 
 
 def extrair_info_url(texto: str) -> tuple[str, str, dict]:
@@ -86,7 +109,7 @@ def extrair_info_url(texto: str) -> tuple[str, str, dict]:
 
 
 def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -> dict:
-    lang = "en" if lang == "en" else "pt"
+    lang = _normalizar_lang(lang)
     dados_capturados = {}
     chamadas_api = []
     acesso_negado = False
@@ -190,6 +213,25 @@ def encontrar_indices(metric_descriptors: list) -> dict:
     return indices
 
 
+def _montar_tag(tag_id: int, lat: float, lon: float, dist_m: float, ts_dt: datetime | None) -> dict:
+    info = TAGS_CONFIG.get(
+        tag_id,
+        {"pt": f"Tag {tag_id}", "en": f"Tag {tag_id}", "cor": "purple", "hex": "#a855f7", "icone": "info-sign"},
+    )
+    horario = ts_dt.astimezone(BRT).strftime("%H:%M:%S") if ts_dt else "-"
+    return {
+        "id": tag_id,
+        "name_pt": info["pt"],
+        "name_en": info["en"],
+        "color": info["hex"],
+        "lat": round(lat, 6),
+        "lon": round(lon, 6),
+        "dist_km": round((dist_m or 0.0) / 1000.0, 2),
+        "horario": horario,
+        "maps_url": f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}",
+    }
+
+
 def extrair_rota_e_tags(dados: dict):
     descriptors = dados.get("metricDescriptors", [])
     detail_metrics = dados.get("activityDetailMetrics", [])
@@ -229,26 +271,122 @@ def extrair_rota_e_tags(dados: dict):
                     if (idx["time"] is not None and idx["time"] < len(metrics))
                     else None
                 )
-                horario = datetime.fromtimestamp(ts_ms / 1000, tz=BRT).strftime("%H:%M:%S") if ts_ms else "-"
-
-                info = TAGS_CONFIG.get(
-                    tag_id,
-                    {"pt": f"Tag {tag_id}", "en": f"Tag {tag_id}", "cor": "purple", "hex": "#a855f7", "icone": "info-sign"},
-                )
-
-                tags.append({
-                    "id": tag_id,
-                    "name_pt": info["pt"],
-                    "name_en": info["en"],
-                    "color": info["hex"],
-                    "lat": round(lat, 6),
-                    "lon": round(lon, 6),
-                    "dist_km": round(dist_m / 1000.0, 2),
-                    "horario": horario,
-                    "maps_url": f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}",
-                })
+                ts_dt = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc) if ts_ms else None
+                tags.append(_montar_tag(tag_id, lat, lon, dist_m, ts_dt))
 
             ultimo_tag_id = tag_id
+
+    return rota, tags
+
+
+def extrair_fit_bytes_de_upload(filename: str, content: bytes, lang: str = "pt") -> tuple[str, bytes]:
+    lang = _normalizar_lang(lang)
+    lower = (filename or "").lower()
+    stem = Path(filename or "atividade").stem or "atividade"
+
+    if lower.endswith(".fit"):
+        return stem, content
+
+    if lower.endswith(".zip"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                fit_names = [
+                    name for name in zf.namelist()
+                    if not name.endswith("/") and name.lower().endswith(".fit")
+                ]
+                if not fit_names:
+                    raise ValueError(ERROR_STRINGS[lang]["empty_zip"])
+                chosen = fit_names[0]
+                return Path(chosen).stem or stem, zf.read(chosen)
+        except zipfile.BadZipFile as exc:
+            raise ValueError(ERROR_STRINGS[lang]["invalid_file"]) from exc
+
+    raise ValueError(ERROR_STRINGS[lang]["invalid_file"])
+
+
+def _converter_coord_fit(val) -> float | None:
+    if val is None:
+        return None
+    fval = float(val)
+    if math.isnan(fval) or math.isinf(fval):
+        return None
+    if abs(fval) > 180.0:
+        fval = fval * SEMICIRCLES_TO_DEG
+    if not (-90.0 <= fval <= 90.0) and abs(val) > 180.0:
+        return None
+    return fval
+
+
+def _extrair_tag_id_record(fields: dict) -> int:
+    for key, val in fields.items():
+        if val is None:
+            continue
+        k_low = str(key).lower()
+        if "runtag" in k_low or "marker" in k_low or "developer_field_0" in k_low or k_low == "field_0":
+            try:
+                tag_id = int(val)
+                if tag_id > 0:
+                    return tag_id
+            except (TypeError, ValueError):
+                pass
+    return 0
+
+
+def extrair_rota_e_tags_fit(fit_bytes: bytes, lang: str = "pt"):
+    lang = _normalizar_lang(lang)
+    if FitFile is None:
+        raise RuntimeError("Dependência 'fitparse' não instalada no servidor.")
+
+    try:
+        fitfile = FitFile(io.BytesIO(fit_bytes))
+        records = list(fitfile.get_messages("record"))
+    except Exception as exc:
+        raise ValueError(ERROR_STRINGS[lang]["fit_parse"]) from exc
+
+    rota = []
+    tags = []
+    ultimo_tag_id = 0
+    ultimo_lat = None
+    ultimo_lon = None
+    ultimo_dist = 0.0
+    ultimo_ts = None
+
+    for rec in records:
+        fields = {}
+        for field in rec:
+            fields[field.name] = field.value
+
+        lat = _converter_coord_fit(fields.get("position_lat"))
+        lon = _converter_coord_fit(fields.get("position_long"))
+        dist_m = fields.get("distance")
+        ts = fields.get("timestamp")
+
+        if isinstance(ts, datetime):
+            ts_dt = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts
+            ultimo_ts = ts_dt
+        else:
+            ts_dt = ultimo_ts
+
+        if dist_m is not None:
+            try:
+                ultimo_dist = float(dist_m)
+            except (TypeError, ValueError):
+                pass
+
+        if lat is not None and lon is not None and (-90.0 <= lat <= 90.0) and (-180.0 <= lon <= 180.0):
+            rota.append((lat, lon))
+            ultimo_lat, ultimo_lon = lat, lon
+
+        tag_id = _extrair_tag_id_record(fields)
+        if tag_id > 0 and tag_id != ultimo_tag_id:
+            ev_lat = lat if lat is not None else ultimo_lat
+            ev_lon = lon if lon is not None else ultimo_lon
+            if ev_lat is not None and ev_lon is not None:
+                tags.append(_montar_tag(tag_id, ev_lat, ev_lon, ultimo_dist, ts_dt))
+        ultimo_tag_id = tag_id
+
+    if not rota:
+        raise ValueError(ERROR_STRINGS[lang]["no_gps"])
 
     return rota, tags
 
@@ -257,7 +395,7 @@ def gerar_mapa_html(rota, tags, lang: str = "pt") -> str:
     if not rota:
         raise ValueError("Nenhum ponto de GPS encontrado na atividade.")
 
-    lang = "en" if lang == "en" else "pt"
+    lang = _normalizar_lang(lang)
     s = MAP_STRINGS[lang]
 
     mapa = folium.Map(location=rota[0], zoom_start=17, max_zoom=22, tiles=None)
@@ -371,5 +509,34 @@ def obter_atividade(
             },
             status_code=200,
         )
+    except Exception as e:
+        return JSONResponse(content={"error": str(e)}, status_code=500)
+
+
+@app.post("/api/upload-fit")
+async def upload_fit(
+    file: UploadFile = File(...),
+    lang: str = Query("pt", description="Idioma: pt ou en"),
+):
+    lang_norm = _normalizar_lang(lang)
+    try:
+        content = await file.read()
+        if not content:
+            raise ValueError(ERROR_STRINGS[lang_norm]["invalid_file"])
+
+        activity_id, fit_bytes = extrair_fit_bytes_de_upload(file.filename or "", content, lang=lang_norm)
+        rota, tags = extrair_rota_e_tags_fit(fit_bytes, lang=lang_norm)
+        html = gerar_mapa_html(rota, tags, lang=lang_norm)
+
+        return JSONResponse(
+            content={
+                "activity_id": activity_id,
+                "events": tags,
+                "html": html,
+            },
+            status_code=200,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         return JSONResponse(content={"error": str(e)}, status_code=500)

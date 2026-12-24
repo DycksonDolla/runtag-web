@@ -2,3 +2,5 @@ fastapi
 uvicorn
 folium
 playwright==1.66.1
+fitparse 
+python-multipart

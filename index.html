@@ -28,7 +28,7 @@
     }
     .lang-btn.active { background: #2563eb; color: #fff; }
     .bar { display: flex; gap: 8px; flex-wrap: wrap; }
-    input {
+    input[type="text"] {
       flex: 1; min-width: 200px; padding: 10px 12px; border-radius: 8px;
       border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 0.95rem;
     }
@@ -36,7 +36,7 @@
       padding: 10px 16px; border-radius: 8px; border: none;
       background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
     }
-    button.primary:hover { background: #1d4ed8; }
+    button.primary:hover:not(:disabled) { background: #1d4ed8; }
     button.primary:disabled { opacity: 0.6; cursor: wait; }
     button.secondary {
       padding: 10px 14px; border-radius: 8px; border: 1px solid #334155;
@@ -125,7 +125,7 @@
       header { padding: 10px 12px; }
       .top-row { margin-bottom: 8px; }
       h1 { font-size: 1rem; }
-      input { min-width: 100%; font-size: 0.9rem; padding: 8px 10px; }
+      input[type="text"] { min-width: 100%; font-size: 0.9rem; padding: 8px 10px; }
       button.primary, button.secondary { flex: 1; padding: 8px 12px; font-size: 0.85rem; }
       aside#sidebar {
         position: absolute; right: 0; top: 0; bottom: 0; z-index: 20;
@@ -149,11 +149,13 @@
     <div class="bar">
       <input id="urlInput" type="text" placeholder="Cole o link da atividade do Garmin Connect..." />
       <button id="loadBtn" class="primary" type="button">Carregar Mapa</button>
+      <input id="fitFileInput" type="file" accept=".fit,.zip" hidden />
+      <button id="uploadFitBtn" class="secondary" type="button">📂 Ler .FIT / .ZIP</button>
       <button id="toggleSidebarBtn" class="secondary" type="button">Eventos (0)</button>
     </div>
 
     <div class="status-row">
-      <div id="status">Cole o link da atividade e clique em Carregar Mapa.</div>
+      <div id="status">Cole o link da atividade ou envie um arquivo .FIT / .ZIP.</div>
       <div id="timer" style="display:none;">⏱ 0.0s</div>
     </div>
   </header>
@@ -187,6 +189,13 @@
   <script>
     const API_BASE = "https://runtag-web-1052755262039.us-central1.run.app";
 
+    const EVENT_CATALOG = {
+      1: { name_pt: "Buraco", name_en: "Pothole", color: "#3b82f6" },
+      2: { name_pt: "Mato", name_en: "Overgrown", color: "#22c55e" },
+      3: { name_pt: "Animais perdidos", name_en: "Lost Animals", color: "#f59e0b" },
+      4: { name_pt: "Perigo", name_en: "Danger", color: "#ef4444" },
+    };
+
     const I18N = {
       pt: {
         pageTitle: "RunTag",
@@ -194,6 +203,8 @@
         placeholder: "Cole o link da atividade do Garmin Connect...",
         loadBtn: "Carregar Mapa",
         loadingBtn: "Carregando...",
+        uploadFitBtn: "📂 Ler .FIT / .ZIP",
+        uploadingFitBtn: "Lendo .FIT...",
         eventsBtn: (n) => `Eventos (${n})`,
         sidebarTitle: "Eventos marcados",
         emptyInitial: "Nenhum evento carregado ainda.",
@@ -205,9 +216,11 @@
         waHeader: (n) => `🏃 *RunTag — Eventos Marcados* (${n})`,
         waActivityLabel: "Atividade Garmin",
         waTooLong: "Resumo muito longo para abrir direto pelo link. O texto completo foi copiado — basta colar no WhatsApp!",
-        statusIdle: "Cole o link da atividade e clique em Carregar Mapa.",
+        statusIdle: "Cole o link da atividade ou envie um arquivo .FIT / .ZIP.",
         statusEmptyUrl: "Cole o link da atividade primeiro.",
         statusLoading: "Lendo atividade na Garmin e gerando mapa...",
+        statusUploadingFit: (name) => `Processando arquivo ${name} e gerando mapa...`,
+        statusInvalidFile: "Envie um arquivo válido com extensão .fit ou .zip.",
         statusDone: (sec, n) => `Mapa carregado em ${sec}s (${n} evento${n === 1 ? "" : "s"}).`,
         statusError: (msg) => `Erro: ${msg}`,
         openMaps: "Abrir no Google Maps ↗",
@@ -220,6 +233,8 @@
         placeholder: "Paste the Garmin Connect activity link...",
         loadBtn: "Load Map",
         loadingBtn: "Loading...",
+        uploadFitBtn: "📂 Read .FIT / .ZIP",
+        uploadingFitBtn: "Reading .FIT...",
         eventsBtn: (n) => `Events (${n})`,
         sidebarTitle: "Tagged Events",
         emptyInitial: "No events loaded yet.",
@@ -231,9 +246,11 @@
         waHeader: (n) => `🏃 *RunTag — Tagged Events* (${n})`,
         waActivityLabel: "Garmin Activity",
         waTooLong: "Summary is too long for a direct link. The full text was copied — just paste it into WhatsApp!",
-        statusIdle: "Paste an activity link and click Load Map.",
+        statusIdle: "Paste an activity link or upload a .FIT / .ZIP file.",
         statusEmptyUrl: "Please paste an activity link first.",
         statusLoading: "Fetching Garmin activity and generating map...",
+        statusUploadingFit: (name) => `Processing ${name} and generating map...`,
+        statusInvalidFile: "Please upload a valid .fit or .zip file.",
         statusDone: (sec, n) => `Map loaded in ${sec}s (${n} event${n === 1 ? "" : "s"}).`,
         statusError: (msg) => `Error: ${msg}`,
         openMaps: "Open in Google Maps ↗",
@@ -248,6 +265,8 @@
     let currentActivityUrl = "";
     let hasLoaded = false;
     let isLoading = false;
+    let loadingMode = "url";
+    let activeFileName = "";
     let timerInterval = null;
     let copyFeedbackTimer = null;
     let startTime = 0;
@@ -255,6 +274,8 @@
     const titleEl = document.getElementById("titleEl");
     const urlInput = document.getElementById("urlInput");
     const loadBtn = document.getElementById("loadBtn");
+    const fitFileInput = document.getElementById("fitFileInput");
+    const uploadFitBtn = document.getElementById("uploadFitBtn");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
     const closeSidebarBtn = document.getElementById("closeSidebarBtn");
     const statusEl = document.getElementById("status");
@@ -271,13 +292,30 @@
     const langEnBtn = document.getElementById("langEn");
     const disclaimerEl = document.getElementById("disclaimerEl");
 
-    // No celular, inicia com o painel lateral recolhido para liberar o mapa
     if (window.innerWidth <= 768) {
       sidebar.classList.add("hidden");
     }
 
-    // Acorda o servidor em segundo plano ao abrir a página
     fetch(`${API_BASE}/health`).catch(() => {});
+
+    function normalizeEvent(ev, index) {
+      const markerId = ev.marker_id ?? ev.event_id ?? ev.id;
+      const catalog = EVENT_CATALOG[markerId] || {};
+      const fallbackLabel = ev.label || ev.name || `Tag ${index + 1}`;
+      const lat = Number(ev.lat ?? ev.latitude ?? 0);
+      const lon = Number(ev.lon ?? ev.lng ?? ev.longitude ?? 0);
+
+      return {
+        name_pt: ev.name_pt || catalog.name_pt || fallbackLabel,
+        name_en: ev.name_en || catalog.name_en || fallbackLabel,
+        color: ev.color || catalog.color || "#38bdf8",
+        lat,
+        lon,
+        dist_km: Number(ev.dist_km ?? ev.km ?? 0),
+        horario: ev.horario || ev.time || "",
+        maps_url: ev.maps_url || `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`,
+      };
+    }
 
     function getEventName(ev) {
       return currentLang === "en" ? (ev.name_en || ev.name_pt) : (ev.name_pt || ev.name_en);
@@ -289,7 +327,8 @@
       document.documentElement.lang = currentLang === "pt" ? "pt-BR" : "en";
       titleEl.textContent = t.headerTitle;
       urlInput.placeholder = t.placeholder;
-      loadBtn.textContent = isLoading ? t.loadingBtn : t.loadBtn;
+      loadBtn.textContent = isLoading && loadingMode === "url" ? t.loadingBtn : t.loadBtn;
+      uploadFitBtn.textContent = isLoading && loadingMode === "fit" ? t.uploadingFitBtn : t.uploadFitBtn;
       toggleSidebarBtn.textContent = t.eventsBtn(currentEvents.length);
       sidebarTitle.textContent = t.sidebarTitle;
       csvBtn.textContent = t.downloadCsv;
@@ -299,6 +338,8 @@
 
       if (!hasLoaded && !isLoading) {
         statusEl.textContent = t.statusIdle;
+      } else if (isLoading && loadingMode === "fit" && activeFileName) {
+        statusEl.textContent = t.statusUploadingFit(activeFileName);
       }
 
       langPtBtn.classList.toggle("active", currentLang === "pt");
@@ -360,6 +401,20 @@
       return elapsed;
     }
 
+    function applyLoadedData(data, sourceUrl = "") {
+      const elapsed = stopTimer();
+      hasLoaded = true;
+      currentActivityId = data.activity_id || "atividade";
+      currentActivityUrl = sourceUrl;
+      currentEvents = (data.events || []).map(normalizeEvent);
+
+      if (data.html) {
+        mapFrame.srcdoc = data.html;
+      }
+      renderEvents();
+      statusEl.textContent = I18N[currentLang].statusDone(elapsed, currentEvents.length);
+    }
+
     async function loadActivity() {
       const t = I18N[currentLang];
       const url = urlInput.value.trim();
@@ -369,7 +424,9 @@
       }
 
       isLoading = true;
+      loadingMode = "url";
       loadBtn.disabled = true;
+      uploadFitBtn.disabled = true;
       loadBtn.textContent = t.loadingBtn;
       statusEl.textContent = t.statusLoading;
       startTimer();
@@ -384,22 +441,60 @@
           throw new Error(data.error || `HTTP ${resp.status}`);
         }
 
-        const elapsed = stopTimer();
-        hasLoaded = true;
-        currentActivityId = data.activity_id || "atividade";
-        currentActivityUrl = url;
-        currentEvents = data.events || [];
-
-        mapFrame.srcdoc = data.html;
-        renderEvents();
-        statusEl.textContent = I18N[currentLang].statusDone(elapsed, currentEvents.length);
+        applyLoadedData(data, url);
       } catch (err) {
         stopTimer();
         statusEl.textContent = I18N[currentLang].statusError(err.message);
       } finally {
         isLoading = false;
         loadBtn.disabled = false;
-        loadBtn.textContent = I18N[currentLang].loadBtn;
+        uploadFitBtn.disabled = false;
+        applyTranslations();
+      }
+    }
+
+    async function uploadFitFile(file) {
+      const t = I18N[currentLang];
+      const lowerName = (file?.name || "").toLowerCase();
+      if (!file || (!lowerName.endsWith(".fit") && !lowerName.endsWith(".zip"))) {
+        statusEl.textContent = t.statusInvalidFile;
+        return;
+      }
+
+      isLoading = true;
+      loadingMode = "fit";
+      activeFileName = file.name;
+      loadBtn.disabled = true;
+      uploadFitBtn.disabled = true;
+      uploadFitBtn.textContent = t.uploadingFitBtn;
+      statusEl.textContent = t.statusUploadingFit(file.name);
+      startTimer();
+
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const resp = await fetch(`${API_BASE}/api/upload-fit?lang=${currentLang}`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await resp.json();
+
+        if (!resp.ok || data.error) {
+          throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
+        }
+
+        applyLoadedData(data, "");
+      } catch (err) {
+        stopTimer();
+        statusEl.textContent = I18N[currentLang].statusError(err.message);
+      } finally {
+        isLoading = false;
+        activeFileName = "";
+        loadBtn.disabled = false;
+        uploadFitBtn.disabled = false;
+        fitFileInput.value = "";
+        applyTranslations();
       }
     }
 
@@ -520,6 +615,12 @@
 
     closeSidebarBtn.addEventListener("click", () => {
       sidebar.classList.add("hidden");
+    });
+
+    uploadFitBtn.addEventListener("click", () => fitFileInput.click());
+    fitFileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) uploadFitFile(file);
     });
 
     csvBtn.addEventListener("click", downloadCSV);
