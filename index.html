@@ -1,637 +1,661 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RunTag</title>
-  <link rel="icon" type="image/png" href="/icon.png" />
-  <link rel="apple-touch-icon" href="/icon.png" />
+  <title>RunTag — Activity Viewer</title>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body {
-      margin: 0;
-      background: #0f172a;
-      color: #f8fafc;
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      height: 100dvh;
-      overflow: hidden;
-    }
-    header { padding: 12px 16px; background: #1e293b; border-bottom: 1px solid #334155; flex-shrink: 0; }
-    .top-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 1.1rem; }
-    .lang-switch { display: flex; gap: 4px; background: #0f172a; padding: 3px; border-radius: 8px; border: 1px solid #334155; }
-    .lang-btn {
-      padding: 4px 10px; border-radius: 6px; border: none; background: transparent;
-      color: #94a3b8; font-size: 0.8rem; font-weight: 600; cursor: pointer;
-    }
-    .lang-btn.active { background: #2563eb; color: #fff; }
-    .bar { display: flex; gap: 8px; flex-wrap: wrap; }
-    input[type="text"] {
-      flex: 1; min-width: 200px; padding: 10px 12px; border-radius: 8px;
-      border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 0.95rem;
-    }
-    button.primary {
-      padding: 10px 16px; border-radius: 8px; border: none;
-      background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
-    }
-    button.primary:hover:not(:disabled) { background: #1d4ed8; }
-    button.primary:disabled { opacity: 0.6; cursor: wait; }
-    button.secondary {
-      padding: 10px 14px; border-radius: 8px; border: 1px solid #334155;
-      background: #0f172a; color: #e2e8f0; font-weight: 600; cursor: pointer; font-size: 0.9rem;
-    }
-    button.secondary:hover:not(:disabled) { background: #334155; }
-    button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.whatsapp-copy {
-      padding: 9px 10px; border-radius: 8px; border: 1px solid #15803d;
-      background: #16a34a; color: #fff; font-weight: 600; cursor: pointer; font-size: 0.85rem;
-    }
-    button.whatsapp-copy:hover:not(:disabled) { background: #15803d; }
-    button.whatsapp-copy:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.whatsapp-open {
-      padding: 9px 10px; border-radius: 8px; border: 1px solid #166534;
-      background: #14532d; color: #dcfce7; font-weight: 600; cursor: pointer; font-size: 0.85rem;
-    }
-    button.whatsapp-open:hover:not(:disabled) { background: #166534; }
-    button.whatsapp-open:disabled { opacity: 0.45; cursor: not-allowed; }
-    .status-row {
-      margin-top: 8px; display: flex; justify-content: space-between; align-items: center;
-      gap: 12px; flex-wrap: wrap; font-size: 0.85rem; color: #94a3b8;
-    }
-    #timer {
-      font-variant-numeric: tabular-nums; background: #0f172a; color: #38bdf8;
-      padding: 2px 8px; border-radius: 6px; border: 1px solid #334155; font-weight: 600;
-    }
-    .main { flex: 1; display: flex; min-height: 0; position: relative; }
-    #mapFrame { flex: 1; width: 100%; height: 100%; border: none; background: #0f172a; }
-    aside#sidebar {
-      width: 320px; max-width: 85vw; background: #1e293b; border-left: 1px solid #334155;
-      display: flex; flex-direction: column; height: 100%; min-height: 0;
-    }
-    aside#sidebar.hidden { display: none; }
-    .sidebar-header {
-      padding: 12px 14px; border-bottom: 1px solid #334155;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink: 0;
-    }
-    .sidebar-title-group { display: flex; align-items: center; gap: 8px; }
-    .sidebar-header h2 { margin: 0; font-size: 0.95rem; }
-    .badge-count {
-      background: #0f172a; color: #38bdf8; padding: 2px 8px;
-      border-radius: 999px; font-size: 0.8rem; font-weight: 700;
-    }
-    .close-btn {
-      background: #0f172a; border: 1px solid #334155; color: #e2e8f0;
-      border-radius: 6px; width: 30px; height: 30px; font-size: 1rem;
-      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-    }
-    .close-btn:hover { background: #334155; }
-    .sidebar-actions {
-      padding: 10px 14px; border-bottom: 1px solid #334155; flex-shrink: 0;
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    }
-    .sidebar-actions #csvBtn { grid-column: 1 / -1; width: 100%; }
-    .event-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-    .event-empty { color: #94a3b8; font-size: 0.85rem; text-align: center; padding: 24px 12px; }
-    .event-card {
-      background: #0f172a; border: 1px solid #334155; border-radius: 8px;
-      padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
-    }
-    .event-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .tag-pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-weight: 700; font-size: 0.9rem; color: #f8fafc;
-    }
-    .tag-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-    .event-meta { font-size: 0.8rem; color: #94a3b8; }
-    .event-coords { font-size: 0.78rem; color: #64748b; font-family: monospace; }
-    .maps-link {
-      margin-top: 4px; font-size: 0.8rem; color: #38bdf8; text-decoration: none; font-weight: 600;
-    }
-    .maps-link:hover { text-decoration: underline; }
-    footer.disclaimer-bar {
-      padding: 6px 12px;
-      background: #1e293b;
-      border-top: 1px solid #334155;
-      color: #64748b;
-      font-size: 0.72rem;
-      text-align: center;
-      line-height: 1.3;
-      flex-shrink: 0;
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --green: #16a34a;
+      --green-hover: #15803d;
     }
 
-    @media (max-width: 768px) {
-      header { padding: 10px 12px; }
-      .top-row { margin-bottom: 8px; }
-      h1 { font-size: 1rem; }
-      input[type="text"] { min-width: 100%; font-size: 0.9rem; padding: 8px 10px; }
-      button.primary, button.secondary { flex: 1; padding: 8px 12px; font-size: 0.85rem; }
-      aside#sidebar {
-        position: absolute; right: 0; top: 0; bottom: 0; z-index: 20;
-        width: 85vw; max-width: 340px;
-        box-shadow: -6px 0 20px rgba(0, 0, 0, 0.55);
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lang-toggle {
+      display: flex;
+      gap: 4px;
+      background: var(--panel);
+      padding: 3px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .lang-toggle button {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .lang-toggle button.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .controls-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .controls-row input[type="text"] {
+      flex: 1;
+      min-width: 240px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .controls-row input[type="text"]:focus {
+      border-color: var(--primary);
+    }
+
+    .btn {
+      border: none;
+      border-radius: 6px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: #334155; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-green { background: var(--green); border-color: var(--green); }
+    .btn-green:hover { background: var(--green-hover); }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 18px;
+    }
+
+    .main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+    }
+
+    .map-container {
+      flex: 1;
+      position: relative;
+      background: #0b1220;
+    }
+
+    #mapFrame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      gap: 10px;
+    }
+
+    .sidebar {
+      width: 340px;
+      max-width: 90vw;
+      background: var(--panel-2);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease;
+    }
+
+    .sidebar.hidden { display: none; }
+
+    .sidebar-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .badge {
+      background: var(--primary);
+      color: #fff;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-left: 6px;
+    }
+
+    .sidebar-actions {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .export-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .export-grid .btn {
+      padding: 7px 4px;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .wa-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .events-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .event-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+
+    .event-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+    }
+
+    .event-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .event-link {
+      font-size: 12px;
+      color: #60a5fa;
+      text-decoration: none;
+      margin-top: 2px;
+      display: inline-block;
+    }
+
+    .event-link:hover { text-decoration: underline; }
+
+    @media (max-width: 820px) {
+      .sidebar {
+        position: absolute;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 20;
       }
-      footer.disclaimer-bar { font-size: 0.68rem; padding: 5px 10px; }
     }
   </style>
 </head>
 <body>
   <header>
     <div class="top-row">
-      <h1 id="titleEl">🏃 RunTag — Visualizador de Atividade</h1>
-      <div class="lang-switch">
-        <button id="langPt" class="lang-btn active" type="button">PT</button>
-        <button id="langEn" class="lang-btn" type="button">EN</button>
+      <div class="brand">🏃 RunTag — Activity Viewer</div>
+      <div class="lang-toggle">
+        <button id="btnPT" onclick="setLang('pt')">PT</button>
+        <button id="btnEN" class="active" onclick="setLang('en')">EN</button>
       </div>
     </div>
 
-    <div class="bar">
-      <input id="urlInput" type="text" placeholder="Cole o link da atividade do Garmin Connect..." />
-      <button id="loadBtn" class="primary" type="button">Carregar Mapa</button>
-      <input id="fitFileInput" type="file" accept=".fit,.zip" hidden />
-      <button id="uploadFitBtn" class="secondary" type="button">📂 Ler .FIT / .ZIP</button>
-      <button id="toggleSidebarBtn" class="secondary" type="button">Eventos (0)</button>
+    <div class="controls-row">
+      <input
+        type="text"
+        id="urlInput"
+        placeholder="Paste public Garmin Connect activity URL..."
+      />
+      <button class="btn btn-primary" id="btnLoad" onclick="loadFromUrl()">Load Map</button>
+      <input type="file" id="fileInput" accept=".fit,.zip" style="display:none" onchange="loadFromFile(event)" />
+      <button class="btn" id="btnUpload" onclick="document.getElementById('fileInput').click()">Upload .FIT / .ZIP</button>
+      <button class="btn" id="btnToggleSidebar" onclick="toggleSidebar()">Events (0)</button>
     </div>
 
     <div class="status-row">
-      <div id="status">Cole o link da atividade ou envie um arquivo .FIT / .ZIP.</div>
-      <div id="timer" style="display:none;">⏱ 0.0s</div>
+      <span id="statusText">Paste a public Garmin Connect link or upload a .FIT / .ZIP file.</span>
+      <span id="elapsedText"></span>
     </div>
   </header>
 
   <div class="main">
-    <iframe id="mapFrame" title="Mapa RunTag"></iframe>
-
-    <aside id="sidebar">
-      <div class="sidebar-header">
-        <div class="sidebar-title-group">
-          <h2 id="sidebarTitle">Eventos marcados</h2>
-          <span id="eventCount" class="badge-count">0</span>
+    <div class="map-container">
+      <div class="empty-state" id="emptyState">
+        <div style="font-size: 36px;">🗺️</div>
+        <div id="emptyTitle" style="font-weight: 600; color: var(--text);">No activity loaded yet</div>
+        <div id="emptyDesc" style="max-width: 420px; font-size: 13px;">
+          Paste a public Garmin Connect URL above for instant loading, or upload a .FIT / .ZIP file for private workouts.
         </div>
-        <button id="closeSidebarBtn" class="close-btn" type="button" aria-label="Recolher painel">✕</button>
       </div>
+      <iframe id="mapFrame" title="RunTag Map" style="display:none;"></iframe>
+    </div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div>
+          <span id="sidebarTitle">Tagged Events</span>
+          <span class="badge" id="eventBadge">0</span>
+        </div>
+        <button class="btn" style="padding: 4px 8px; font-size: 12px;" onclick="toggleSidebar()">✕</button>
+      </div>
+
       <div class="sidebar-actions">
-        <button id="csvBtn" class="secondary" type="button" disabled>⬇ Baixar CSV</button>
-        <button id="waCopyBtn" class="whatsapp-copy" type="button" disabled>📋 Copiar WhatsApp</button>
-        <button id="waShareBtn" class="whatsapp-open" type="button" disabled>↗ Enviar</button>
+        <div class="export-grid">
+          <button class="btn" onclick="downloadCSV()">CSV</button>
+          <button class="btn" onclick="downloadGPX()">GPX</button>
+          <button class="btn" onclick="downloadKML()">KML</button>
+          <button class="btn" onclick="downloadGeoJSON()">GeoJSON</button>
+        </div>
+        <div class="wa-grid">
+          <button class="btn btn-green" id="btnCopyWA" onclick="copyWhatsApp()">Copy WhatsApp</button>
+          <button class="btn btn-green" id="btnSendWA" onclick="sendWhatsApp()">Send</button>
+        </div>
       </div>
-      <div id="eventList" class="event-list">
-        <div class="event-empty" id="emptyMsg">Nenhum evento carregado ainda.</div>
-      </div>
+
+      <div class="events-list" id="eventsList"></div>
     </aside>
   </div>
 
-  <footer id="disclaimerEl" class="disclaimer-bar">
-    RunTag é uma ferramenta independente e não é afiliada à Garmin. Garmin® e Garmin Connect™ são marcas registradas da Garmin Ltd.
-  </footer>
-
   <script>
-    const API_BASE = "https://runtag-web-1052755262039.us-central1.run.app";
+    // IMPORTANTE: substitua pela URL do seu serviço no Google Cloud Run
+    const API_BASE = "https://SEU-SERVICO-CLOUD-RUN.run.app";
 
-    const EVENT_CATALOG = {
-      1: { name_pt: "Buraco", name_en: "Pothole", color: "#3b82f6" },
-      2: { name_pt: "Mato", name_en: "Overgrown", color: "#22c55e" },
-      3: { name_pt: "Animais perdidos", name_en: "Lost Animals", color: "#f59e0b" },
-      4: { name_pt: "Perigo", name_en: "Danger", color: "#ef4444" },
-    };
+    let currentLang = "en";
+    let currentEvents = [];
+    let currentRoute = [];
+    let currentActivityId = "runtag";
 
     const I18N = {
-      pt: {
-        pageTitle: "RunTag",
-        headerTitle: "🏃 RunTag — Visualizador de Atividade",
-        placeholder: "Cole o link da atividade do Garmin Connect...",
-        loadBtn: "Carregar Mapa",
-        loadingBtn: "Carregando...",
-        uploadFitBtn: "📂 Ler .FIT / .ZIP",
-        uploadingFitBtn: "Lendo .FIT...",
-        eventsBtn: (n) => `Eventos (${n})`,
-        sidebarTitle: "Eventos marcados",
-        emptyInitial: "Nenhum evento carregado ainda.",
-        emptyNoTags: "Nenhuma tag foi registrada nesta atividade.",
-        downloadCsv: "⬇ Baixar CSV",
-        copyWhatsApp: "📋 Copiar WhatsApp",
-        copiedWhatsApp: "✓ Copiado!",
-        shareWhatsApp: "↗ Enviar",
-        waHeader: (n) => `🏃 *RunTag — Eventos Marcados* (${n})`,
-        waActivityLabel: "Atividade Garmin",
-        waTooLong: "Resumo muito longo para abrir direto pelo link. O texto completo foi copiado — basta colar no WhatsApp!",
-        statusIdle: "Cole o link da atividade ou envie um arquivo .FIT / .ZIP.",
-        statusEmptyUrl: "Cole o link da atividade primeiro.",
-        statusLoading: "Lendo atividade na Garmin e gerando mapa...",
-        statusUploadingFit: (name) => `Processando arquivo ${name} e gerando mapa...`,
-        statusInvalidFile: "Envie um arquivo válido com extensão .fit ou .zip.",
-        statusDone: (sec, n) => `Mapa carregado em ${sec}s (${n} evento${n === 1 ? "" : "s"}).`,
-        statusError: (msg) => `Erro: ${msg}`,
-        openMaps: "Abrir no Google Maps ↗",
-        csvHeaders: ["Tag", "Latitude", "Longitude", "Distancia_km", "Horario", "Google_Maps"],
-        disclaimer: "RunTag é uma ferramenta independente e não é afiliada à Garmin. Garmin® e Garmin Connect™ são marcas registradas da Garmin Ltd.",
-      },
       en: {
-        pageTitle: "RunTag",
-        headerTitle: "🏃 RunTag — Activity Viewer",
-        placeholder: "Paste the Garmin Connect activity link...",
+        placeholder: "Paste public Garmin Connect activity URL...",
         loadBtn: "Load Map",
-        loadingBtn: "Loading...",
-        uploadFitBtn: "📂 Read .FIT / .ZIP",
-        uploadingFitBtn: "Reading .FIT...",
+        uploadBtn: "Upload .FIT / .ZIP",
         eventsBtn: (n) => `Events (${n})`,
         sidebarTitle: "Tagged Events",
-        emptyInitial: "No events loaded yet.",
-        emptyNoTags: "No tags were recorded in this activity.",
-        downloadCsv: "⬇ Download CSV",
-        copyWhatsApp: "📋 Copy WhatsApp",
-        copiedWhatsApp: "✓ Copied!",
-        shareWhatsApp: "↗ Send",
-        waHeader: (n) => `🏃 *RunTag — Tagged Events* (${n})`,
-        waActivityLabel: "Garmin Activity",
-        waTooLong: "Summary is too long for a direct link. The full text was copied — just paste it into WhatsApp!",
-        statusIdle: "Paste an activity link or upload a .FIT / .ZIP file.",
-        statusEmptyUrl: "Please paste an activity link first.",
-        statusLoading: "Fetching Garmin activity and generating map...",
-        statusUploadingFit: (name) => `Processing ${name} and generating map...`,
-        statusInvalidFile: "Please upload a valid .fit or .zip file.",
-        statusDone: (sec, n) => `Map loaded in ${sec}s (${n} event${n === 1 ? "" : "s"}).`,
-        statusError: (msg) => `Error: ${msg}`,
+        copyWA: "Copy WhatsApp",
+        sendWA: "Send",
+        copied: "Copied!",
         openMaps: "Open in Google Maps ↗",
-        csvHeaders: ["Tag", "Latitude", "Longitude", "Distance_km", "Time", "Google_Maps"],
-        disclaimer: "RunTag is an independent tool and is not affiliated with Garmin. Garmin® and Garmin Connect™ are trademarks of Garmin Ltd.",
+        loading: "Loading activity and generating map...",
+        loaded: (s, n) => `Map loaded in ${s}s (${n} events).`,
+        emptyTitle: "No activity loaded yet",
+        emptyDesc: "Paste a public Garmin Connect URL above for instant loading, or upload a .FIT / .ZIP file for private workouts.",
+        idleStatus: "Paste a public Garmin Connect link or upload a .FIT / .ZIP file.",
+        noEvents: "No tagged events found in this activity.",
+        waHeader: "🏃 *RunTag — Tagged Events*",
+      },
+      pt: {
+        placeholder: "Cole o link público da atividade do Garmin Connect...",
+        loadBtn: "Carregar Mapa",
+        uploadBtn: "Enviar .FIT / .ZIP",
+        eventsBtn: (n) => `Eventos (${n})`,
+        sidebarTitle: "Eventos Marcados",
+        copyWA: "Copiar WhatsApp",
+        sendWA: "Enviar",
+        copied: "Copiado!",
+        openMaps: "Abrir no Google Maps ↗",
+        loading: "Carregando atividade e gerando mapa...",
+        loaded: (s, n) => `Mapa carregado em ${s}s (${n} eventos).`,
+        emptyTitle: "Nenhuma atividade carregada",
+        emptyDesc: "Cole um link público do Garmin Connect acima para carregar em segundos, ou envie um arquivo .FIT / .ZIP para treinos privados.",
+        idleStatus: "Cole um link público do Garmin Connect ou envie um arquivo .FIT / .ZIP.",
+        noEvents: "Nenhuma marcação encontrada nesta atividade.",
+        waHeader: "🏃 *RunTag — Pontos Marcados*",
       },
     };
 
-    let currentLang = "pt";
-    let currentEvents = [];
-    let currentActivityId = "atividade";
-    let currentActivityUrl = "";
-    let hasLoaded = false;
-    let isLoading = false;
-    let loadingMode = "url";
-    let activeFileName = "";
-    let timerInterval = null;
-    let copyFeedbackTimer = null;
-    let startTime = 0;
+    function setLang(lang) {
+      currentLang = lang;
+      document.getElementById("btnPT").classList.toggle("active", lang === "pt");
+      document.getElementById("btnEN").classList.toggle("active", lang === "en");
 
-    const titleEl = document.getElementById("titleEl");
-    const urlInput = document.getElementById("urlInput");
-    const loadBtn = document.getElementById("loadBtn");
-    const fitFileInput = document.getElementById("fitFileInput");
-    const uploadFitBtn = document.getElementById("uploadFitBtn");
-    const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
-    const closeSidebarBtn = document.getElementById("closeSidebarBtn");
-    const statusEl = document.getElementById("status");
-    const timerEl = document.getElementById("timer");
-    const mapFrame = document.getElementById("mapFrame");
-    const sidebar = document.getElementById("sidebar");
-    const sidebarTitle = document.getElementById("sidebarTitle");
-    const eventCount = document.getElementById("eventCount");
-    const eventList = document.getElementById("eventList");
-    const csvBtn = document.getElementById("csvBtn");
-    const waCopyBtn = document.getElementById("waCopyBtn");
-    const waShareBtn = document.getElementById("waShareBtn");
-    const langPtBtn = document.getElementById("langPt");
-    const langEnBtn = document.getElementById("langEn");
-    const disclaimerEl = document.getElementById("disclaimerEl");
+      const t = I18N[lang];
+      document.getElementById("urlInput").placeholder = t.placeholder;
+      document.getElementById("btnLoad").textContent = t.loadBtn;
+      document.getElementById("btnUpload").textContent = t.uploadBtn;
+      document.getElementById("btnToggleSidebar").textContent = t.eventsBtn(currentEvents.length);
+      document.getElementById("sidebarTitle").textContent = t.sidebarTitle;
+      document.getElementById("btnCopyWA").textContent = t.copyWA;
+      document.getElementById("btnSendWA").textContent = t.sendWA;
+      document.getElementById("emptyTitle").textContent = t.emptyTitle;
+      document.getElementById("emptyDesc").textContent = t.emptyDesc;
 
-    if (window.innerWidth <= 768) {
-      sidebar.classList.add("hidden");
-    }
-
-    fetch(`${API_BASE}/health`).catch(() => {});
-
-    function normalizeEvent(ev, index) {
-      const markerId = ev.marker_id ?? ev.event_id ?? ev.id;
-      const catalog = EVENT_CATALOG[markerId] || {};
-      const fallbackLabel = ev.label || ev.name || `Tag ${index + 1}`;
-      const lat = Number(ev.lat ?? ev.latitude ?? 0);
-      const lon = Number(ev.lon ?? ev.lng ?? ev.longitude ?? 0);
-
-      return {
-        name_pt: ev.name_pt || catalog.name_pt || fallbackLabel,
-        name_en: ev.name_en || catalog.name_en || fallbackLabel,
-        color: ev.color || catalog.color || "#38bdf8",
-        lat,
-        lon,
-        dist_km: Number(ev.dist_km ?? ev.km ?? 0),
-        horario: ev.horario || ev.time || "",
-        maps_url: ev.maps_url || `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`,
-      };
-    }
-
-    function getEventName(ev) {
-      return currentLang === "en" ? (ev.name_en || ev.name_pt) : (ev.name_pt || ev.name_en);
-    }
-
-    function applyTranslations() {
-      const t = I18N[currentLang];
-      document.title = t.pageTitle;
-      document.documentElement.lang = currentLang === "pt" ? "pt-BR" : "en";
-      titleEl.textContent = t.headerTitle;
-      urlInput.placeholder = t.placeholder;
-      loadBtn.textContent = isLoading && loadingMode === "url" ? t.loadingBtn : t.loadBtn;
-      uploadFitBtn.textContent = isLoading && loadingMode === "fit" ? t.uploadingFitBtn : t.uploadFitBtn;
-      toggleSidebarBtn.textContent = t.eventsBtn(currentEvents.length);
-      sidebarTitle.textContent = t.sidebarTitle;
-      csvBtn.textContent = t.downloadCsv;
-      waCopyBtn.textContent = t.copyWhatsApp;
-      waShareBtn.textContent = t.shareWhatsApp;
-      disclaimerEl.textContent = t.disclaimer;
-
-      if (!hasLoaded && !isLoading) {
-        statusEl.textContent = t.statusIdle;
-      } else if (isLoading && loadingMode === "fit" && activeFileName) {
-        statusEl.textContent = t.statusUploadingFit(activeFileName);
+      if (!currentEvents.length && document.getElementById("mapFrame").style.display === "none") {
+        document.getElementById("statusText").textContent = t.idleStatus;
       }
+      renderEvents();
+    }
 
-      langPtBtn.classList.toggle("active", currentLang === "pt");
-      langEnBtn.classList.toggle("active", currentLang === "en");
+    function toggleSidebar() {
+      document.getElementById("sidebar").classList.toggle("hidden");
+    }
+
+    function getEventLabel(ev) {
+      return currentLang === "pt" ? (ev.pt || ev.en || "Tag") : (ev.en || ev.pt || "Tag");
+    }
+
+    async function loadFromUrl() {
+      const url = document.getElementById("urlInput").value.trim();
+      if (!url) return;
+
+      setLoadingState(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/load-url`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Error loading URL");
+        applyMapData(data);
+      } catch (err) {
+        document.getElementById("statusText").textContent = err.message;
+      } finally {
+        setLoadingState(false);
+      }
+    }
+
+    async function loadFromFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      setLoadingState(true);
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const res = await fetch(`${API_BASE}/api/load-file`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Error loading file");
+        applyMapData(data);
+      } catch (err) {
+        document.getElementById("statusText").textContent = err.message;
+      } finally {
+        event.target.value = "";
+        setLoadingState(false);
+      }
+    }
+
+    function setLoadingState(isLoading) {
+      document.getElementById("btnLoad").disabled = isLoading;
+      document.getElementById("btnUpload").disabled = isLoading;
+      if (isLoading) {
+        document.getElementById("statusText").textContent = I18N[currentLang].loading;
+        document.getElementById("elapsedText").textContent = "";
+      }
+    }
+
+    function applyMapData(data) {
+      currentEvents = data.events || [];
+      currentRoute = data.route || [];
+      currentActivityId = data.activity_id || "runtag";
+
+      const frame = document.getElementById("mapFrame");
+      frame.srcdoc = data.html;
+      frame.style.display = "block";
+      document.getElementById("emptyState").style.display = "none";
+
+      document.getElementById("eventBadge").textContent = currentEvents.length;
+      document.getElementById("btnToggleSidebar").textContent = I18N[currentLang].eventsBtn(currentEvents.length);
+      document.getElementById("statusText").textContent = I18N[currentLang].loaded(data.elapsed_s, currentEvents.length);
+      document.getElementById("elapsedText").textContent = `⏱ ${data.elapsed_s}s`;
 
       renderEvents();
     }
 
     function renderEvents() {
-      const t = I18N[currentLang];
-      const noEvents = currentEvents.length === 0;
-      eventCount.textContent = currentEvents.length;
-      toggleSidebarBtn.textContent = t.eventsBtn(currentEvents.length);
-      csvBtn.disabled = noEvents;
-      waCopyBtn.disabled = noEvents;
-      waShareBtn.disabled = noEvents;
+      const container = document.getElementById("eventsList");
+      container.innerHTML = "";
 
-      if (noEvents) {
-        const msg = hasLoaded ? t.emptyNoTags : t.emptyInitial;
-        eventList.innerHTML = `<div class="event-empty">${msg}</div>`;
+      if (!currentEvents.length) {
+        container.innerHTML = `<div style="color: var(--muted); font-size: 13px;">${I18N[currentLang].noEvents}</div>`;
         return;
       }
 
-      eventList.innerHTML = currentEvents
-        .map((ev, index) => {
-          const name = getEventName(ev);
-          return `
-            <div class="event-card">
-              <div class="event-card-top">
-                <span class="tag-pill">
-                  <span class="tag-dot" style="background:${ev.color || '#38bdf8'}"></span>
-                  #${index + 1} ${name}
-                </span>
-                <span class="event-meta">${ev.dist_km.toFixed(2)} km • ${ev.horario}</span>
-              </div>
-              <div class="event-coords">${ev.lat.toFixed(6)}, ${ev.lon.toFixed(6)}</div>
-              <a class="maps-link" href="${ev.maps_url}" target="_blank" rel="noopener">${t.openMaps}</a>
-            </div>
-          `;
-        })
-        .join("");
+      currentEvents.forEach((ev, idx) => {
+        const label = getEventLabel(ev);
+        const gmaps = `https://www.google.com/maps?q=${ev.lat},${ev.lon}`;
+        const card = document.createElement("div");
+        card.className = "event-card";
+        card.innerHTML = `
+          <div class="event-top">
+            <span>#${idx + 1} ${label}</span>
+            <span class="event-meta">${ev.km} km · ${ev.time}</span>
+          </div>
+          <div class="event-meta">${ev.lat}, ${ev.lon}</div>
+          <a class="event-link" href="${gmaps}" target="_blank" rel="noopener">${I18N[currentLang].openMaps}</a>
+        `;
+        container.appendChild(card);
+      });
     }
 
-    function startTimer() {
-      startTime = performance.now();
-      timerEl.style.display = "inline-block";
-      timerEl.textContent = "⏱ 0.0s";
-      clearInterval(timerInterval);
-      timerInterval = setInterval(() => {
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-        timerEl.textContent = `⏱ ${elapsed}s`;
-      }, 100);
+    function buildWhatsAppText() {
+      const lines = [I18N[currentLang].waHeader, ""];
+      currentEvents.forEach((ev, idx) => {
+        const label = getEventLabel(ev);
+        lines.push(`*#${idx + 1} ${label}* (${ev.km} km · ${ev.time})`);
+        lines.push(`https://www.google.com/maps?q=${ev.lat},${ev.lon}`);
+        lines.push("");
+      });
+      return lines.join("\n").trim();
     }
 
-    function stopTimer() {
-      clearInterval(timerInterval);
-      const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-      timerEl.textContent = `⏱ ${elapsed}s`;
-      return elapsed;
+    async function copyWhatsApp() {
+      if (!currentEvents.length) return;
+      await navigator.clipboard.writeText(buildWhatsAppText());
+      const btn = document.getElementById("btnCopyWA");
+      btn.textContent = I18N[currentLang].copied;
+      setTimeout(() => (btn.textContent = I18N[currentLang].copyWA), 1500);
     }
 
-    function applyLoadedData(data, sourceUrl = "") {
-      const elapsed = stopTimer();
-      hasLoaded = true;
-      currentActivityId = data.activity_id || "atividade";
-      currentActivityUrl = sourceUrl;
-      currentEvents = (data.events || []).map(normalizeEvent);
-
-      if (data.html) {
-        mapFrame.srcdoc = data.html;
-      }
-      renderEvents();
-      statusEl.textContent = I18N[currentLang].statusDone(elapsed, currentEvents.length);
+    function sendWhatsApp() {
+      if (!currentEvents.length) return;
+      const text = encodeURIComponent(buildWhatsAppText());
+      window.open(`https://wa.me/?text=${text}`, "_blank");
     }
 
-    async function loadActivity() {
-      const t = I18N[currentLang];
-      const url = urlInput.value.trim();
-      if (!url) {
-        statusEl.textContent = t.statusEmptyUrl;
-        return;
-      }
-
-      isLoading = true;
-      loadingMode = "url";
-      loadBtn.disabled = true;
-      uploadFitBtn.disabled = true;
-      loadBtn.textContent = t.loadingBtn;
-      statusEl.textContent = t.statusLoading;
-      startTimer();
-
-      try {
-        const resp = await fetch(
-          `${API_BASE}/api/atividade?url=${encodeURIComponent(url)}&lang=${currentLang}`
-        );
-        const data = await resp.json();
-
-        if (!resp.ok || data.error) {
-          throw new Error(data.error || `HTTP ${resp.status}`);
-        }
-
-        applyLoadedData(data, url);
-      } catch (err) {
-        stopTimer();
-        statusEl.textContent = I18N[currentLang].statusError(err.message);
-      } finally {
-        isLoading = false;
-        loadBtn.disabled = false;
-        uploadFitBtn.disabled = false;
-        applyTranslations();
-      }
-    }
-
-    async function uploadFitFile(file) {
-      const t = I18N[currentLang];
-      const lowerName = (file?.name || "").toLowerCase();
-      if (!file || (!lowerName.endsWith(".fit") && !lowerName.endsWith(".zip"))) {
-        statusEl.textContent = t.statusInvalidFile;
-        return;
-      }
-
-      isLoading = true;
-      loadingMode = "fit";
-      activeFileName = file.name;
-      loadBtn.disabled = true;
-      uploadFitBtn.disabled = true;
-      uploadFitBtn.textContent = t.uploadingFitBtn;
-      statusEl.textContent = t.statusUploadingFit(file.name);
-      startTimer();
-
-      try {
-        const formData = new FormData();
-        formData.append("file", file);
-
-        const resp = await fetch(`${API_BASE}/api/upload-fit?lang=${currentLang}`, {
-          method: "POST",
-          body: formData,
-        });
-        const data = await resp.json();
-
-        if (!resp.ok || data.error) {
-          throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
-        }
-
-        applyLoadedData(data, "");
-      } catch (err) {
-        stopTimer();
-        statusEl.textContent = I18N[currentLang].statusError(err.message);
-      } finally {
-        isLoading = false;
-        activeFileName = "";
-        loadBtn.disabled = false;
-        uploadFitBtn.disabled = false;
-        fitFileInput.value = "";
-        applyTranslations();
-      }
-    }
-
-    function downloadCSV() {
-      if (currentEvents.length === 0) return;
-      const t = I18N[currentLang];
-
-      const rows = [
-        t.csvHeaders.join(","),
-        ...currentEvents.map((ev) => {
-          const name = getEventName(ev);
-          return [
-            `"${name.replace(/"/g, '""')}"`,
-            ev.lat.toFixed(6),
-            ev.lon.toFixed(6),
-            ev.dist_km.toFixed(2),
-            ev.horario,
-            `"${ev.maps_url}"`,
-          ].join(",");
-        }),
-      ];
-
-      const csvContent = "\uFEFF" + rows.join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    function triggerDownload(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
-
       const a = document.createElement("a");
       a.href = url;
-      a.download = `runtag_${currentActivityId}.csv`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
 
-    function buildWhatsAppMessage() {
-      const t = I18N[currentLang];
-      const counts = currentEvents.reduce((acc, ev) => {
-        const name = getEventName(ev);
-        acc[name] = (acc[name] || 0) + 1;
-        return acc;
-      }, {});
-
-      const summaryLine = Object.entries(counts)
-        .map(([name, qty]) => `${qty} ${name}`)
-        .join(" · ");
-
-      const items = currentEvents.map((ev, index) => {
-        const name = getEventName(ev);
-        return `*#${index + 1} ${name}* (${ev.dist_km.toFixed(2)} km • ${ev.horario})\n📍 ${ev.maps_url}`;
-      });
-
-      const footer = currentActivityUrl
-        ? `\n\n🔗 ${t.waActivityLabel}: ${currentActivityUrl}`
-        : "";
-
-      return `${t.waHeader(currentEvents.length)}\n📊 ${summaryLine}\n\n${items.join("\n\n")}${footer}`;
+    function escapeXml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
     }
 
-    async function copyToClipboard(text) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-        return ok;
-      }
+    // Exportação CSV
+    function downloadCSV() {
+      if (!currentEvents.length) return;
+      const header = "id,category,km,time,lat,lon,google_maps\n";
+      const rows = currentEvents
+        .map((ev, idx) => {
+          const label = getEventLabel(ev).replace(/"/g, '""');
+          return `${idx + 1},"${label}",${ev.km},${ev.time},${ev.lat},${ev.lon},https://www.google.com/maps?q=${ev.lat},${ev.lon}`;
+        })
+        .join("\n");
+      triggerDownload(header + rows, `${currentActivityId}_runtag.csv`, "text/csv;charset=utf-8");
     }
 
-    async function copyWhatsApp() {
-      if (currentEvents.length === 0) return;
-      const t = I18N[currentLang];
-      await copyToClipboard(buildWhatsAppMessage());
+    // Exportação GeoJSON (QGIS, ArcGIS, Mapbox)
+    function downloadGeoJSON() {
+      if (!currentEvents.length && !currentRoute.length) return;
 
-      clearTimeout(copyFeedbackTimer);
-      waCopyBtn.textContent = t.copiedWhatsApp;
-      copyFeedbackTimer = setTimeout(() => {
-        waCopyBtn.textContent = I18N[currentLang].copyWhatsApp;
-      }, 2000);
-    }
+      const features = currentEvents.map((ev, idx) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [Number(ev.lon), Number(ev.lat)] },
+        properties: {
+          id: idx + 1,
+          name: `#${idx + 1} ${getEventLabel(ev)}`,
+          category: getEventLabel(ev),
+          distance_km: ev.km,
+          time: ev.time,
+        },
+      }));
 
-    async function shareWhatsApp() {
-      if (currentEvents.length === 0) return;
-      const t = I18N[currentLang];
-      const text = buildWhatsAppMessage();
-      const encoded = encodeURIComponent(text);
-
-      if (encoded.length > 3500) {
-        await copyToClipboard(text);
-        alert(t.waTooLong);
-        return;
+      if (currentRoute.length > 1) {
+        features.push({
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: currentRoute.map(([lat, lon]) => [Number(lon), Number(lat)]),
+          },
+          properties: { name: "RunTag Route" },
+        });
       }
 
-      window.open(`https://wa.me/?text=${encoded}`, "_blank", "noopener,noreferrer");
+      triggerDownload(
+        JSON.stringify({ type: "FeatureCollection", features }, null, 2),
+        `${currentActivityId}_runtag.geojson`,
+        "application/geo+json;charset=utf-8"
+      );
     }
 
-    langPtBtn.addEventListener("click", () => {
-      currentLang = "pt";
-      applyTranslations();
-    });
+    // Exportação GPX (CalTopo/SARTopo, Garmin BaseCamp, GPS portáteis)
+    function downloadGPX() {
+      if (!currentEvents.length && !currentRoute.length) return;
 
-    langEnBtn.addEventListener("click", () => {
-      currentLang = "en";
-      applyTranslations();
-    });
+      const waypoints = currentEvents
+        .map((ev, idx) => {
+          const name = escapeXml(`#${idx + 1} ${getEventLabel(ev)}`);
+          const desc = escapeXml(`KM: ${ev.km} | Time: ${ev.time}`);
+          return `  <wpt lat="${ev.lat}" lon="${ev.lon}">\n    <name>${name}</name>\n    <desc>${desc}</desc>\n  </wpt>`;
+        })
+        .join("\n");
 
-    toggleSidebarBtn.addEventListener("click", () => {
-      sidebar.classList.toggle("hidden");
-    });
+      let trackXml = "";
+      if (currentRoute.length > 1) {
+        const trkpts = currentRoute
+          .map(([lat, lon]) => `      <trkpt lat="${lat}" lon="${lon}"></trkpt>`)
+          .join("\n");
+        trackXml = `\n  <trk>\n    <name>RunTag Route</name>\n    <trkseg>\n${trkpts}\n    </trkseg>\n  </trk>`;
+      }
 
-    closeSidebarBtn.addEventListener("click", () => {
-      sidebar.classList.add("hidden");
-    });
+      const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="RunTag" xmlns="http://www.topografix.com/GPX/1/1">\n${waypoints}${trackXml}\n</gpx>`;
+      triggerDownload(gpx, `${currentActivityId}_runtag.gpx`, "application/gpx+xml;charset=utf-8");
+    }
 
-    uploadFitBtn.addEventListener("click", () => fitFileInput.click());
-    fitFileInput.addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (file) uploadFitFile(file);
-    });
+    // Exportação KML (Google Earth, Google My Maps, Avenza Maps)
+    function downloadKML() {
+      if (!currentEvents.length && !currentRoute.length) return;
 
-    csvBtn.addEventListener("click", downloadCSV);
-    waCopyBtn.addEventListener("click", copyWhatsApp);
-    waShareBtn.addEventListener("click", shareWhatsApp);
-    loadBtn.addEventListener("click", loadActivity);
-    urlInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loadActivity();
-    });
+      const placemarks = currentEvents
+        .map((ev, idx) => {
+          const name = escapeXml(`#${idx + 1} ${getEventLabel(ev)}`);
+          const desc = escapeXml(`KM: ${ev.km} | Time: ${ev.time}`);
+          return `    <Placemark>\n      <name>${name}</name>\n      <description>${desc}</description>\n      <Point>\n        <coordinates>${ev.lon},${ev.lat},0</coordinates>\n      </Point>\n    </Placemark>`;
+        })
+        .join("\n");
 
-    applyTranslations();
+      let routeKml = "";
+      if (currentRoute.length > 1) {
+        const coords = currentRoute.map(([lat, lon]) => `${lon},${lat},0`).join(" ");
+        routeKml = `\n    <Placemark>\n      <name>RunTag Route</name>\n      <LineString>\n        <tessellate>1</tessellate>\n        <coordinates>${coords}</coordinates>\n      </LineString>\n    </Placemark>`;
+      }
+
+      const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n    <name>RunTag Events</name>\n${placemarks}${routeKml}\n  </Document>\n</kml>`;
+      triggerDownload(kml, `${currentActivityId}_runtag.kml`, "application/vnd.google-earth.kml+xml;charset=utf-8");
+    }
+
+    setLang("en");
   </script>
 </body>
 </html>
