@@ -217,7 +217,6 @@
         copiedWhatsApp: "✓ Copiado!",
         shareWhatsApp: "↗ Enviar",
         waHeader: (n) => `🏃 *RunTag — Eventos Marcados* (${n})`,
-        waActivityLabel: "Atividade Garmin",
         waTooLong: "Resumo muito longo para abrir direto pelo link. O texto completo foi copiado — basta colar no WhatsApp!",
         statusIdle: "Cole o link da atividade ou envie um arquivo .FIT / .ZIP.",
         statusEmptyUrl: "Cole o link da atividade primeiro.",
@@ -247,7 +246,6 @@
         copiedWhatsApp: "✓ Copied!",
         shareWhatsApp: "↗ Send",
         waHeader: (n) => `🏃 *RunTag — Tagged Events* (${n})`,
-        waActivityLabel: "Garmin Activity",
         waTooLong: "Summary is too long for a direct link. The full text was copied — just paste it into WhatsApp!",
         statusIdle: "Paste an activity link or upload a .FIT / .ZIP file.",
         statusEmptyUrl: "Please paste an activity link first.",
@@ -265,7 +263,6 @@
     let currentLang = "pt";
     let currentEvents = [];
     let currentActivityId = "atividade";
-    let currentActivityUrl = "";
     let hasLoaded = false;
     let isLoading = false;
     let loadingMode = "url";
@@ -404,12 +401,12 @@
       return elapsed;
     }
 
-    function applyLoadedData(data, sourceUrl = "") {
+    function applyLoadedData(data) {
       const elapsed = stopTimer();
       hasLoaded = true;
       currentActivityId = data.activity_id || "atividade";
-      currentActivityUrl = sourceUrl;
       currentEvents = (data.events || []).map(normalizeEvent);
+      urlInput.value = "";
 
       if (data.html) {
         mapFrame.srcdoc = data.html;
@@ -441,10 +438,10 @@
         const data = await resp.json();
 
         if (!resp.ok || data.error) {
-          throw new Error(data.error || `HTTP ${resp.status}`);
+          throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
         }
 
-        applyLoadedData(data, url);
+        applyLoadedData(data);
       } catch (err) {
         stopTimer();
         statusEl.textContent = I18N[currentLang].statusError(err.message);
@@ -487,7 +484,7 @@
           throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
         }
 
-        applyLoadedData(data, "");
+        applyLoadedData(data);
       } catch (err) {
         stopTimer();
         statusEl.textContent = I18N[currentLang].statusError(err.message);
@@ -550,11 +547,7 @@
         return `*#${index + 1} ${name}* (${ev.dist_km.toFixed(2)} km • ${ev.horario})\n📍 ${ev.maps_url}`;
       });
 
-      const footer = currentActivityUrl
-        ? `\n\n🔗 ${t.waActivityLabel}: ${currentActivityUrl}`
-        : "";
-
-      return `${t.waHeader(currentEvents.length)}\n📊 ${summaryLine}\n\n${items.join("\n\n")}${footer}`;
+      return `${t.waHeader(currentEvents.length)}\n📊 ${summaryLine}\n\n${items.join("\n\n")}`;
     }
 
     async function copyToClipboard(text) {
