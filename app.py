@@ -124,10 +124,11 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
     # Normaliza /app/activity/ para /modern/activity/ (mais estável no web)
     url_navegacao = f"https://connect.garmin.com/modern/activity/{activity_id}"
 
+
     def interceptar_resposta(response):
         nonlocal acesso_negado, motivo_negado
         url = response.url
-        if "activity" in url and ("details" in url or "gc-api" in url or "activity-service" in url):
+        if "activity-service" in url or ("activity" in url and "details" in url):
             chamadas_api.append(f"{response.status} {url.split('?')[0]}")
             if response.status in (401, 403):
                 acesso_negado = True
