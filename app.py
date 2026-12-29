@@ -121,23 +121,23 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
     acesso_negado = False
     motivo_negado = ""
 
-    # Normaliza /app/activity/ para /modern/activity/ (mais estável no web)
-    url_navegacao = f"https://connect.garmin.com/modern/activity/{activity_id}"
-
-
     def interceptar_resposta(response):
         nonlocal acesso_negado, motivo_negado
-        url = response.url
-        if "activity-service" in url or ("activity" in url and "details" in url):
-            chamadas_api.append(f"{response.status} {url.split('?')[0]}")
+        url_sem_query = response.url.split("?")[0].rstrip("/")
+
+        is_main_activity = url_sem_query.endswith(f"/activity/{activity_id}")
+        is_details = url_sem_query.endswith(f"/activity/{activity_id}/details")
+
+        if is_main_activity or is_details:
+            chamadas_api.append(f"{response.status} {url_sem_query}")
             if response.status in (401, 403):
                 acesso_negado = True
-                motivo_negado = f"HTTP {response.status} em {url.split('?')[0]}"
-            elif "details" in url and response.status == 200:
+                motivo_negado = f"HTTP {response.status} em {url_sem_query}"
+            elif is_details and response.status == 200:
                 try:
                     dados_capturados["json"] = response.json()
                 except Exception as exc:
-                    logger.error("[GARMIN_DEBUG] Erro ao ler JSON de %s: %s", url, exc)
+                    logger.error("[GARMIN_DEBUG] Erro ao ler JSON de %s: %s", url_sem_query, exc)
 
     with _browser_lock:
         url_final = ""
@@ -180,7 +180,7 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
                     )
                     page.on("response", interceptar_resposta)
 
-                    page.goto(url_navegacao, wait_until="domcontentloaded", timeout=60000)
+                    page.goto(url_original, wait_until="domcontentloaded", timeout=60000)
 
                     for i in range(80):
                         if "json" in dados_capturados:
@@ -192,7 +192,6 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
                             acesso_negado = True
                             motivo_negado = f"Redirecionado para login: {page.url}"
                             break
-                        # Aumentado de 16 (8s) para 36 (18s)
                         if i >= 36 and not chamadas_api and page.title().strip() == "Garmin Connect":
                             acesso_negado = True
                             motivo_negado = "Sem chamadas de API apos 18s (possivel bloqueio ou SPA travada)"
@@ -206,23 +205,22 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
         finally:
             gc.collect()
 
-    if acesso_negado or "json" not in dados_capturados:
-        logger.error(
-            "[GARMIN_DEBUG] Falha atividade %s | Motivo: %s | URL final: %s | Title: %s | Chamadas API: %s",
-            activity_id,
-            motivo_negado or "Timeout sem JSON",
-            url_final,
-            titulo_final,
-            chamadas_api,
-        )
+    if "json" in dados_capturados:
+        return dados_capturados["json"]
+
+    logger.error(
+        "[GARMIN_DEBUG] Falha atividade %s | Motivo: %s | URL final: %s | Title: %s | Chamadas API: %s",
+        activity_id,
+        motivo_negado or "Timeout sem JSON",
+        url_final,
+        titulo_final,
+        chamadas_api,
+    )
 
     if acesso_negado:
         raise PermissionError(ERROR_STRINGS[lang]["private"])
 
-    if "json" not in dados_capturados:
-        raise RuntimeError(ERROR_STRINGS[lang]["timeout"])
-
-    return dados_capturados["json"]
+    raise RuntimeError(ERROR_STRINGS[lang]["timeout"])
 
 def encontrar_indices(metric_descriptors: list) -> dict:
     indices = {"lat": None, "lon": None, "dist": None, "time": None, "tag": None}
