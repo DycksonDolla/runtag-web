@@ -125,12 +125,12 @@ def baixar_details_json(url_original: str, activity_id: str, lang: str = "pt") -
         nonlocal acesso_negado, motivo_negado
         url_sem_query = response.url.split("?")[0].rstrip("/")
 
-        is_main_activity = url_sem_query.endswith(f"/activity/{activity_id}")
-        is_details = url_sem_query.endswith(f"/activity/{activity_id}/details")
+        is_main_activity = url_sem_query.endswith(f"/activity-service/activity/{activity_id}")
+        is_details = url_sem_query.endswith(f"/activity-service/activity/{activity_id}/details")
 
         if is_main_activity or is_details:
             chamadas_api.append(f"{response.status} {url_sem_query}")
-            if response.status in (401, 403):
+            if response.status in (401, 403, 404):
                 acesso_negado = True
                 motivo_negado = f"HTTP {response.status} em {url_sem_query}"
             elif is_details and response.status == 200:
